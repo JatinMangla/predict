@@ -1,6 +1,7 @@
 // Saved AI readings (outside the Ask page). A reading belongs to one subject;
 // reopening it costs no quota, and it expires when a chart behind it changes.
 
+import type { AnswerCheck } from "./answerCheck";
 import { db, type ReadingRecord } from "./db";
 
 /**
@@ -24,6 +25,11 @@ export async function loadReading(key: string, version: string): Promise<Reading
 
 export async function saveReading(rec: ReadingRecord): Promise<void> {
   await db.readings.put(rec);
+}
+
+/** Add the second AI's findings, unless the reading was replaced meanwhile */
+export async function saveCheck(key: string, createdAt: number, check: AnswerCheck): Promise<void> {
+  await db.readings.where("key").equals(key).and((r) => r.createdAt === createdAt).modify({ check });
 }
 
 /** Short stable hash, for subjects defined by free text */

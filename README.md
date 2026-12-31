@@ -25,6 +25,8 @@ All astronomy runs **in the browser, offline**. The AI (Claude, falling back to 
 ## AI readings
 
 - Answers **stream** as they are written, render as formatted text, and **follow-up questions remember the conversation**.
+- Answers are headings and short points, never paragraphs.
+- **A second AI checks every answer.** A different Gemini model compares its facts with the chart; code discards any correction that does not quote real chart data, and checks clock times itself. It checks facts, not whether a prediction will come true.
 - Every finished reading is saved on the device and reopens without spending quota. A reading can be stopped at any time.
 - The prompt carries the full chart: D1 with degrees and nakshatras, house lords, D9/D10, SAV, running and upcoming dashas, Yogini dasha, chara karakas, Sade Sati dates, transits judged from the lagna, and numerology.
 - Modes: open question, life-area reading, date-and-time plan, "verify someone else's forecast against my chart", and match.

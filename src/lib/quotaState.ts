@@ -14,8 +14,12 @@
 import { createHash } from "crypto";
 import { ptDateStr, ptDayEndMs } from "./ptDay";
 
-/** Gemini Flash free tier: requests per day (Google-documented default) */
-export const GEMINI_FREE_RPD = 250;
+/**
+ * Free answers a day from the main model. Google's own 429 reported 20 for
+ * gemini-3.6-flash on 2026-12-31; a later one replaces it if that changes.
+ * The backup models have allowances of their own and are not counted.
+ */
+export const GEMINI_FREE_RPD = 20;
 
 /** Real remaining limits, straight from Anthropic's response headers */
 export interface ClaudeLimits {
@@ -35,7 +39,7 @@ export interface GeminiQuota {
   /** calls this server instance has proxied today */
   used: number;
   remaining: number;
-  /** Google itself said the daily quota is gone — not our estimate */
+  /** Google said the quota of EVERY model is gone — not our estimate */
   exhausted: boolean;
   /** a per-minute burst limit that clears on its own (ms epoch), if any */
   throttledUntil: number | null;
@@ -134,6 +138,13 @@ export function recordGeminiSuccess(keyId: string): void {
   store.geminiExhausted = false;
   store.geminiUsedBeforeExhaust = null;
   store.geminiThrottledUntil = null;
+}
+
+/** The main model is out for the day, but a backup answered */
+export function recordGeminiMainSpent(keyId: string): void {
+  rollDay();
+  switchKey(keyId);
+  store.geminiUsed = Math.max(store.geminiUsed, store.geminiLimit);
 }
 
 /** "27s" / "1.5s" → milliseconds */

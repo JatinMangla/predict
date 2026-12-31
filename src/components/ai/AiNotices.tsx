@@ -65,7 +65,9 @@ export function QuotaPill({ usage, exhausted }: { usage: UsageSummary | null; ex
         exhausted ? "text-(--color-caution)" : "text-(--color-ink-soft)"
       }`}
     >
-      {usage.geminiRemaining}/{usage.geminiLimit} {t("freeCallsLeft")}
+      {usage.geminiRemaining > 0 || exhausted
+        ? `${usage.geminiRemaining}/${usage.geminiLimit} ${t("freeCallsLeft")}`
+        : t("backupModelInUse")}
     </Link>
   );
 }

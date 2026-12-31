@@ -50,7 +50,10 @@ function Loader({ id }: { id: number }) {
 
 /** The calculated steps as text for the AI */
 function funnelQuestion(f: PrecisionFunnel, area: string, scopeLabel: string, timezone: string): string {
-  const time = (ms: number | undefined) => (ms ? fmtTime(ms, "en", timezone) : "?");
+  // Say so when a day has no window (Abhijit is skipped on Wednesdays):
+  // given a blank, the AI filled in a time of its own
+  const span = (from: number | undefined, to: number | undefined, none: string) =>
+    from && to ? `${fmtTime(from, "en", timezone)}-${fmtTime(to, "en", timezone)}` : none;
   const dashaLines = f.step3
     .map((w) => `${w.mahaLord}-${w.antarLord}: ${utcDate(w.startMs)} to ${utcDate(w.endMs)} (relevance ${w.relevance}/100; ${w.reasons.join("; ")})`)
     .join("\n");
@@ -58,7 +61,7 @@ function funnelQuestion(f: PrecisionFunnel, area: string, scopeLabel: string, ti
     .map((w) => `${w.planet}: ${utcDate(w.startMs)} to ${utcDate(w.endMs)} — ${w.note}, H${w.houseFromLagna} from lagna / H${w.houseFromChandra} from Moon${w.bindus !== null ? `, ${w.bindus} bindus` : ""}`)
     .join("\n");
   const muhurtaLines = f.step5
-    .map((w) => `${utcDate(w.dayStartMs + 43200000)} score ${w.score}/100, act ${time(w.bestFrom)}-${time(w.bestTo)}, avoid ${time(w.avoidFrom)}-${time(w.avoidTo)}`)
+    .map((w) => `${utcDate(w.dayStartMs + 43200000)} score ${w.score}/100, act: ${span(w.bestFrom, w.bestTo, "no best window on this day (do not state one)")}, avoid: ${span(w.avoidFrom, w.avoidTo, "no blocked window")}`)
     .join("\n");
 
   return (

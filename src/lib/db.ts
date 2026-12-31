@@ -2,6 +2,7 @@
 // IndexedDB on the device. No personal data leaves the browser.
 
 import Dexie, { type EntityTable } from "dexie";
+import type { AnswerCheck } from "./answerCheck";
 import type { StoredProfile } from "./astro/types";
 
 export interface QARecord {
@@ -11,6 +12,8 @@ export interface QARecord {
   answer: string;
   source: "engine" | "ai";
   confidence?: number;
+  /** what the second AI found */
+  check?: AnswerCheck;
   createdAt: number;
 }
 
@@ -42,6 +45,8 @@ export interface ReadingRecord {
   answer: string;
   provider: string;
   createdAt: number;
+  /** what the second AI found */
+  check?: AnswerCheck;
 }
 
 const db = new Dexie("kundli-predict") as Dexie & {

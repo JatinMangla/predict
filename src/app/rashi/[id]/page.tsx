@@ -28,6 +28,7 @@ import { HOUSE_KEYWORDS, PLANET_TONE_KEYWORDS } from "@/lib/interpret/kb/transit
 import type { CategoryDef } from "@/lib/interpret/categories";
 import { SIGN_LORDS } from "@/lib/astro/constants";
 import type { Kundli, PlanetId, StoredProfile } from "@/lib/astro/types";
+import { ordinal } from "@/lib/interpret/kb/core";
 import { fmtDate, fmtDegInSign, fmtTime, nakshatraName, planetName, signName } from "@/lib/format";
 
 export default function RashiPage({ params }: { params: Promise<{ id: string }> }) {
@@ -59,10 +60,11 @@ function windowTable(list: FavourableWindow[], timezone: string): string {
         day: "numeric",
         month: "short",
         year: "numeric",
+        timeZone: timezone || undefined,
       });
-      const best = w.bestFrom !== undefined ? `${time(w.bestFrom)}-${time(w.bestTo!)}` : "n/a";
-      const avoid = w.avoidFrom !== undefined ? `${time(w.avoidFrom)}-${time(w.avoidTo!)}` : "n/a";
-      return `${day} | score ${w.score}/100 (${w.rating}) | tara ${w.taraName.en} | Moon transits YOUR ${w.moonHouseFromLagna}th house from lagna${w.moonBindus !== null ? ` (${w.moonBindus} bindus)` : ""} | running dasha lord ${w.dashaLord ?? "?"}${w.dashaSupports ? " (activates this area)" : ""} | best window ${best} | blocked window ${avoid}${w.festivals.length ? ` | festival: ${w.festivals[0].en}` : ""}`;
+      const best = w.bestFrom !== undefined ? `${time(w.bestFrom)}-${time(w.bestTo!)}` : "no best window on this day (do not state one)";
+      const avoid = w.avoidFrom !== undefined ? `${time(w.avoidFrom)}-${time(w.avoidTo!)}` : "none";
+      return `${day} | score ${w.score}/100 (${w.rating}) | tara ${w.taraName.en} | Moon transits YOUR ${ordinal(w.moonHouseFromLagna)} house from lagna${w.moonBindus !== null ? ` (${w.moonBindus} bindus)` : ""} | running dasha lord ${w.dashaLord ?? "?"}${w.dashaSupports ? " (activates this area)" : ""} | best window ${best} | blocked window ${avoid}${w.festivals.length ? ` | festival: ${w.festivals[0].en}` : ""}`;
     })
     .join("\n");
 }

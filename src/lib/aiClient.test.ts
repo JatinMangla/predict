@@ -110,7 +110,7 @@ describe("usage summary", () => {
       pacificDate,
       resetAt: 0,
       claude: null,
-      gemini: { limit: 250, used: 250, remaining: 0, exhausted: true, throttledUntil: null },
+      gemini: { limit: 20, used: 20, remaining: 0, exhausted: true, throttledUntil: null },
     },
   });
 
@@ -125,6 +125,6 @@ describe("usage summary", () => {
     await refreshQuota(true);
     const u = await getUsageSummary();
     expect(u.exhausted).toBe(false);
-    expect(u.geminiRemaining).toBe(250);
+    expect(u.geminiRemaining).toBe(20);
   });
 });

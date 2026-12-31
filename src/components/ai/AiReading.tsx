@@ -12,6 +12,7 @@ import { fmtDateTime } from "@/lib/format";
 import { Markdown } from "@/components/Markdown";
 import { Notice, SectionTitle, Spinner } from "@/components/ui";
 import { AiErrorNotice, NotConfigured, QuotaPill } from "./AiNotices";
+import { AnswerCheckNote } from "./AnswerCheckNote";
 import { useAiReading } from "./useAiReading";
 import type { StreamIo } from "./useStream";
 import { useL } from "./useL";
@@ -50,7 +51,7 @@ export function AiReading({
 
   const streaming = r.status === "streaming";
   const available = cfg !== null && aiAvailable(cfg);
-  const exhausted = cfg !== null && usage !== null && usage.geminiRemaining <= 0 && !cfg.serverClaude;
+  const exhausted = cfg !== null && usage !== null && usage.exhausted && !cfg.serverClaude;
   const blocked = disabled || exhausted || !r.loaded;
 
   useEffect(() => {
@@ -67,6 +68,7 @@ export function AiReading({
 
       {streaming && !r.text && <Spinner label={t("aiThinking")} />}
       {r.text && <Markdown text={r.text} />}
+      {r.reading && <AnswerCheckNote check={r.reading.check} />}
 
       {r.incomplete && (
         <Notice>{L("This answer is incomplete and has not been saved.", "यह उत्तर अधूरा है और सहेजा नहीं गया।")}</Notice>

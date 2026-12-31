@@ -47,6 +47,14 @@ const ReadingRow = z.object({
   answer: z.string(),
   provider: z.string(),
   createdAt: z.number(),
+  check: z
+    .object({
+      model: z.string(),
+      checked: z.number(),
+      errors: z.array(z.object({ quote: z.string(), correction: z.string() })),
+    })
+    .optional()
+    .catch(undefined),
 });
 
 const SettingRow = z.object({ key: z.string().min(1), value: z.string() });

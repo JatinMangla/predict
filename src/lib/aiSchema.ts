@@ -45,6 +45,17 @@ export const ChartSchema = z
     })
     .strict();
 
+/** Request contract for /api/check-ai */
+export const CheckSchema = z.object({
+  question: z.string().min(1).max(8000),
+  answer: z.string().min(20).max(40000),
+  lang: z.enum(["en", "hi"]),
+  kundli: ChartSchema,
+  partner: ChartSchema.optional(),
+  /** the model that wrote the answer, so another one checks it */
+  model: z.string().max(80).optional(),
+});
+
 export const BodySchema = z.object({
   question: z.string().min(3).max(8000),
   lang: z.enum(["en", "hi"]),

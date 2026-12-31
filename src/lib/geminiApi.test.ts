@@ -1,48 +1,59 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { firstResponding } from "./geminiApi";
 
-const attempts = ["a", "b", "c"].map((model) => ({ model, waitMs: 30 }));
+const attempts = ["a", "b", "c"].map((model) => ({ model, waitMs: 25 }));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const never = (signal: AbortSignal) =>
   new Promise<Response>((_, no) => signal.addEventListener("abort", () => no(new Error("aborted"))));
-const run = (send: (m: string, s: AbortSignal) => Promise<Response>, client = new AbortController().signal, ms = 5000) =>
+const run = (send: (m: string, s: AbortSignal) => Promise<Response>, client = new AbortController().signal, ms = 3000) =>
   firstResponding(attempts, client, Date.now() + ms, send);
+const status = (n: number) => new Response("", { status: n });
 
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
 describe("firstResponding", () => {
-  it("moves past overloaded, retired and silent models", async () => {
-    const tried: string[] = [];
-    const res = await run(async (m, s) => {
-      tried.push(m);
-      return m === "a" ? new Response("", { status: 503 }) : m === "b" ? never(s) : new Response("ok");
-    });
-    expect(tried).toEqual(["a", "b", "c"]);
-    expect(await res!.text()).toBe("ok");
+  it("replaces overloaded and retired models at once", async () => {
+    // With an hour between turns, only an immediate handover can finish
+    const patient = attempts.map((x) => ({ ...x, waitMs: 3_600_000 }));
+    const hit = await firstResponding(patient, new AbortController().signal, Date.now() + 3000, async (m) =>
+      m === "a" ? status(503) : m === "b" ? status(404) : new Response("ok")
+    );
+    expect(hit!.model).toBe("c");
   });
-  it("stops at a refused key or a spent quota", async () => {
-    for (const status of [400, 403, 429]) {
-      const send = vi.fn(async () => new Response("", { status }));
-      expect((await run(send))!.status).toBe(status);
+  it("starts the next beside a silent one, and cancels the loser", async () => {
+    const signals: Record<string, AbortSignal> = {};
+    const hit = await run((m, s) => ((signals[m] = s), m === "a" ? never(s) : Promise.resolve(new Response("ok"))));
+    expect(hit!.model).toBe("b");
+    expect([signals.a.aborted, signals.b.aborted, "c" in signals]).toEqual([true, false, false]);
+  });
+  it("still takes the first model if it wakes up first", async () => {
+    const hit = await run(async (m, s) => (m === "a" ? (await wait(40), new Response("ok")) : never(s)));
+    expect(hit!.model).toBe("a");
+  });
+  it("stops at a refused key", async () => {
+    for (const code of [400, 401, 403]) {
+      const send = vi.fn(async () => status(code));
+      expect((await run(send))!.res.status).toBe(code);
       expect(send).toHaveBeenCalledTimes(1);
     }
   });
-  it("gives up when all are overloaded or time is up", async () => {
-    expect(await run(async () => new Response("", { status: 503 }))).toBeNull();
-    const send = vi.fn(async (_: string, s: AbortSignal) => never(s));
-    expect(await run(send, undefined, 10)).toBeNull();
-    expect(send).toHaveBeenCalledTimes(1);
+  it("reports a spent quota only when no other model can answer", async () => {
+    expect((await run(async (m) => (m === "a" ? status(429) : new Response("ok"))))!.model).toBe("b");
+    expect((await run(async (m) => (m === "a" ? status(429) : new Response("ok"))))!.spent).toEqual(["a"]);
+    const all = await run(async () => status(429));
+    expect([all!.model, all!.res.status, all!.spent.length]).toEqual(["a", 429, 3]);
+    // one spent, the rest only busy: worth asking again soon
+    expect(await run(async (m) => (m === "a" ? status(429) : status(503)))).toBeNull();
   });
-  it("stops at once when the reader leaves", async () => {
+  it("gives up when all fail, time is up, or the reader leaves", async () => {
+    expect(await run(async () => status(503))).toBeNull();
+    expect(await run((_, s) => never(s), undefined, 60)).toBeNull();
     const gone = new AbortController();
-    const send = vi.fn(async (_: string, s: AbortSignal) => (setTimeout(() => gone.abort(), 5), never(s)));
+    setTimeout(() => gone.abort(), 5);
+    const send = vi.fn((_: string, s: AbortSignal) => never(s));
     expect(await run(send, gone.signal)).toBeNull();
+    await wait(40);
     expect(send).toHaveBeenCalledTimes(1);
-  });
-  it("does not cut off an answer that has started", async () => {
-    let seen: AbortSignal | undefined;
-    await run(async (_, s) => ((seen = s), new Response("ok")));
-    await new Promise((r) => setTimeout(r, 60));
-    expect(seen!.aborted).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 
 // Single client-side gateway for all AI calls. There is NO artificial app
 // limit — the meter tracks Google's REAL Gemini free-tier quota
-// (gemini-3.6-flash: 250 requests/day, resetting at midnight US-Pacific),
+// (gemini-3.6-flash: 20 requests/day, resetting at midnight US-Pacific),
 // and Google's own 429 "quota exhausted" signal is surfaced directly.
 //
 // Google publishes no "calls remaining" endpoint, so the figure is reconciled
@@ -15,13 +15,15 @@
 // shows it, after every 10 AI calls, and once an hour.
 
 import { db } from "./db";
+import type { AnswerCheck } from "./answerCheck";
+import { GEMINI_MODEL } from "./geminiApi";
 import { getGeminiKey } from "./geminiKey";
 import { ptDateStr, ptDayStartMs } from "./ptDay";
 import type { Kundli } from "./astro/types";
 import { buildKundliSummary } from "./kundliSummary";
 
 /** Gemini Flash free tier: requests per day (Google-documented) */
-export const GEMINI_FREE_RPD = 250;
+export const GEMINI_FREE_RPD = 20;
 
 /** Re-fetch the server's quota figures at least this often */
 export const QUOTA_MAX_AGE_MS = 60 * 60 * 1000;
@@ -39,6 +41,10 @@ export interface AiCallResult {
   answer: string;
   provider: string;
   costUsd: number;
+  /** the exact model that wrote it */
+  model?: string;
+  /** has another model compare the finished answer with the chart; null if it could not */
+  verify?: () => Promise<AnswerCheck | null>;
   /** the answer was cut short (length limit, lost connection, provider stop) */
   incomplete?: boolean;
 }
@@ -202,6 +208,7 @@ export async function getUsageSummary(): Promise<UsageSummary> {
   const cutoff30 = Date.now() - 30 * 86400 * 1000;
   const ptRows = await db.aiUsage.where("createdAt").above(ptStart).toArray();
   const monthRows = await db.aiUsage.where("createdAt").above(cutoff30).toArray();
+  // Backup models are logged under their own names: they do not draw on this
   const localGemini = ptRows.filter((r) => r.provider === "gemini").length;
 
   const remote = cache.quota;
@@ -296,6 +303,26 @@ async function logUsage(provider: string, usage: unknown): Promise<number> {
   return costUsd;
 }
 
+const CHECK_RETRY_MS = 15_000;
+
+async function checkAnswer(body: Record<string, unknown>, cfg: AiConfig): Promise<AnswerCheck | null> {
+  try {
+    const res = await fetch("/api/check-ai", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(cfg.geminiKey ? { "x-gemini-key": cfg.geminiKey } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok || res.redirected) return null;
+    const check = (await res.json()) as AnswerCheck;
+    return Array.isArray(check?.errors) ? check : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What lies behind a 503 */
 function unavailableError(code: unknown): AiCallError {
   return code === "key-rejected" ? "key-rejected" : code === "provider-busy" ? "busy" : "unavailable";
@@ -314,6 +341,7 @@ export async function callAi(
   let answer = "";
   let provider = "unknown";
   let final: StreamMessage | null = null;
+  let charts: Record<string, unknown> = {};
   try {
     if (opts.signal?.aborted) return "aborted";
     const headers: Record<string, string> = {
@@ -321,6 +349,10 @@ export async function callAi(
     };
     if (cfg.geminiKey) headers["x-gemini-key"] = cfg.geminiKey;
 
+    charts = {
+      kundli: buildKundliSummary(kundli, opts.currentPlace),
+      ...(opts.partner ? { partner: buildKundliSummary(opts.partner) } : {}),
+    };
     const res = await fetch("/api/ask-ai", {
       method: "POST",
       headers,
@@ -329,8 +361,7 @@ export async function callAi(
         question,
         lang,
         mode,
-        kundli: buildKundliSummary(kundli, opts.currentPlace),
-        ...(opts.partner ? { partner: buildKundliSummary(opts.partner) } : {}),
+        ...charts,
         ...(opts.history?.length
           ? { history: opts.history.slice(-4).map((h) => ({ q: h.q.slice(0, 4000), a: h.a.slice(0, 8000) })) }
           : {}),
@@ -395,17 +426,33 @@ export async function callAi(
   }
 
   provider = String(final.provider ?? provider);
-  const costUsd = await logUsage(provider, final.usage);
+  const usedModel = typeof final.model === "string" ? final.model : "";
+  const isBackup = provider === "gemini" && usedModel !== "" && usedModel !== GEMINI_MODEL;
+  const costUsd = await logUsage(isBackup ? usedModel : provider, final.usage);
   // Every answer carries the server's fresh figures; the 10-call and hourly
   // triggers only have to cover calls that failed to return one.
   adoptQuota(final.quota as RemoteQuota | undefined);
   void refreshQuota();
   notify();
+  const text = String(final.answer ?? answer);
+  const model = usedModel || undefined;
   return {
-    answer: String(final.answer ?? answer),
+    answer: text,
     provider,
     costUsd,
-    ...(final.incomplete ? { incomplete: true } : {}),
+    model,
+    ...(final.incomplete
+      ? { incomplete: true }
+      : {
+          verify: async () => {
+            const body = { question, answer: text, lang, model, ...charts };
+            const check = await checkAnswer(body, cfg);
+            if (check) return check;
+            // Overloads usually pass within seconds: one more try, unhurried
+            await new Promise((r) => setTimeout(r, CHECK_RETRY_MS));
+            return checkAnswer(body, cfg);
+          },
+        }),
   };
 }
 

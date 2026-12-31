@@ -4,6 +4,7 @@
 // upcoming dashas, and today's transit sky including sade sati.
 
 import type { Kundli, PlanetId } from "@/lib/astro/types";
+import { ordinal } from "@/lib/interpret/kb/core";
 import {
   SIGN_NAMES,
   PLANET_NAMES,
@@ -77,7 +78,7 @@ export function buildKundliSummary(kundli: Kundli, currentPlace?: string) {
     const rules = j.rules.length ? `rules H${j.rules.join("/")}` : "no rulership";
     const bindus = j.bindus !== null ? `${j.bindus} bindus in own BAV` : "no BAV";
     return (
-      `${PLANET_NAMES[p.id].en} in ${SIGN_NAMES[p.sign].en} — transiting YOUR ${j.houseFromLagna}th house from lagna; ` +
+      `${PLANET_NAMES[p.id].en} in ${SIGN_NAMES[p.sign].en} — transiting YOUR ${ordinal(j.houseFromLagna)} house from lagna; ` +
       `${rules} (functional ${j.nature}); ${bindus}` +
       `${p.retrograde && p.id !== "Rahu" && p.id !== "Ketu" ? "; retrograde" : ""}`
     );

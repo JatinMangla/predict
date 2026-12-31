@@ -9,6 +9,8 @@ import { memo, Suspense, use, useCallback, useEffect, useRef, useState } from "r
 import { useLiveQuery } from "dexie-react-hooks";
 import { AppShell } from "@/components/AppShell";
 import { ProfileTheme } from "@/components/ProfileTheme";
+import type { AnswerCheck } from "@/lib/answerCheck";
+import { AnswerCheckNote, type CheckState } from "@/components/ai/AnswerCheckNote";
 import { Markdown } from "@/components/Markdown";
 import { Notice, PageHeader, PageLoading, ProfileMissing, SectionTitle, Spinner } from "@/components/ui";
 import { AiErrorNotice, NotConfigured, QuotaPill } from "@/components/ai/AiNotices";
@@ -31,6 +33,10 @@ interface ChatItem {
   /** reopened from history rather than asked now */
   saved?: boolean;
   incomplete?: boolean;
+  /** the second AI's findings */
+  check?: CheckState;
+  /** identifies an answer given in this visit */
+  at?: number;
 }
 
 const SUGGESTIONS: { en: string; hi: string }[] = [
@@ -91,6 +97,7 @@ const Turn = memo(function Turn({ item }: { item: ChatItem }) {
       <div className="card min-w-0 px-4 py-3 break-words">
         <p className="mb-2 text-xs text-(--color-ink-soft)">{meta.join(" · ")}</p>
         <Markdown text={item.answer} />
+        <AnswerCheckNote check={item.check} />
       </div>
     </div>
   );
@@ -132,25 +139,32 @@ function Ask({ profile, kundli }: { profile: StoredProfile; kundli: Kundli }) {
   }, [items, stream.busy, stream.text]);
 
   const canUseAi = cfg !== null && aiAvailable(cfg);
-  const exhausted = cfg !== null && usage !== null && usage.geminiRemaining <= 0 && !cfg.serverClaude;
+  const exhausted = cfg !== null && usage !== null && usage.exhausted && !cfg.serverClaude;
   const ready = canUseAi && !exhausted && !stream.busy;
 
   /** Add an answer to the conversation and to saved history */
   const keep = useCallback(
-    (item: ChatItem) => {
+    (item: ChatItem, verify?: () => Promise<AnswerCheck | null>) => {
+      const at = Date.now();
+      item = { ...item, at, check: verify && "checking" };
       setItems((prev) => [...prev, item]);
       setAnnounce(item.incomplete ? L("Answer incomplete", "उत्तर अधूरा है") : L("Answer ready", "उत्तर तैयार है"));
-      db.qaHistory
+      const stored = db.qaHistory
         .add({
           profileId,
           question: item.question,
           answer: item.incomplete ? `${item.answer}\n\n${CUT_NOTE[lang]}` : item.answer,
           source: "ai",
-          createdAt: Date.now(),
+          createdAt: at,
         })
         .catch(() => {
           // history is best-effort
         });
+      void verify?.().then(async (check) => {
+        setItems((prev) => prev.map((x) => (x.at === at ? { ...x, check: check ?? "unavailable" } : x)));
+        const id = await stored;
+        if (check && id !== undefined) await db.qaHistory.update(id, { check }).catch(() => {});
+      });
     },
     [L, lang, profileId]
   );
@@ -178,13 +192,16 @@ function Ask({ profile, kundli }: { profile: StoredProfile; kundli: Kundli }) {
       else setQuestion((cur) => cur || q); // give the question back
       return;
     }
-    keep({
-      question: q,
-      answer: result.answer,
-      provider: result.provider,
-      costUsd: result.costUsd,
-      incomplete: result.incomplete,
-    });
+    keep(
+      {
+        question: q,
+        answer: result.answer,
+        provider: result.model ?? result.provider,
+        costUsd: result.costUsd,
+        incomplete: result.incomplete,
+      },
+      result.verify
+    );
   };
 
   const stop = () => {
@@ -253,7 +270,7 @@ function Ask({ profile, kundli }: { profile: StoredProfile; kundli: Kundli }) {
                         <button
                           type="button"
                           className="min-h-11 min-w-0 flex-1 basis-48 py-1 text-left break-words"
-                          onClick={() => reset([{ question: h.question, answer: h.answer, saved: true }])}
+                          onClick={() => reset([{ question: h.question, answer: h.answer, saved: true, check: h.check }])}
                         >
                           {h.question}
                           <span className="block text-xs text-(--color-ink-soft)">{fmtDate(h.createdAt, lang)}</span>

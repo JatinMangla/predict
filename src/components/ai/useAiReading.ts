@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { AiCallError, AiCallResult } from "@/lib/aiClient";
-import { loadReading, saveReading } from "@/lib/readings";
+import { loadReading, saveCheck, saveReading } from "@/lib/readings";
+import type { CheckState } from "./AnswerCheckNote";
 import { useStream, type StreamIo } from "./useStream";
 
 export interface Reading {
@@ -15,6 +16,9 @@ export interface Reading {
   createdAt: number;
   /** known only for a reading made in this visit */
   costUsd?: number;
+  model?: string;
+  /** the second AI's findings */
+  check?: CheckState;
 }
 
 export type ReadingStatus = "idle" | "streaming" | "done" | "error";
@@ -81,14 +85,16 @@ export function useAiReading(subject: string, version: string, profileIds: numbe
       } else if (result.incomplete) {
         patch({ running: false, partial: result.answer, ended: "partial" });
       } else {
-        const reading = {
+        const { verify } = result;
+        const reading: Reading = {
           answer: result.answer,
-          provider: result.provider,
+          provider: result.model ?? result.provider,
+          check: verify && "checking",
           costUsd: result.costUsd,
           createdAt: Date.now(),
         };
         patch({ running: false, saved: reading, ended: "complete" });
-        saveReading({
+        const stored = saveReading({
           key: subject,
           version,
           profileIds: ids.split(",").map(Number),
@@ -98,9 +104,18 @@ export function useAiReading(subject: string, version: string, profileIds: numbe
         }).catch(() => {
           // the reading is on screen; saving it is best-effort
         });
+        void verify?.().then(async (check) => {
+          setState((s) =>
+            s.tag === tag && s.saved?.createdAt === reading.createdAt
+              ? { ...s, saved: { ...s.saved, check: check ?? "unavailable" } }
+              : s
+          );
+          await stored;
+          if (check) await saveCheck(subject, reading.createdAt, check).catch(() => {});
+        });
       }
     },
-    [patch, start, subject, version, ids]
+    [patch, start, subject, version, ids, tag]
   );
 
   const stop = useCallback(() => {

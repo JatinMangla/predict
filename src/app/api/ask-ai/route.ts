@@ -8,15 +8,26 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { BodySchema, ChartSchema } from "@/lib/aiSchema";
+import { BodySchema } from "@/lib/aiSchema";
+import { chartBlock } from "@/lib/chartBlock";
 import Anthropic from "@anthropic-ai/sdk";
 import { auth, isAllowedEmail } from "@/auth";
-import { firstResponding, GEMINI_API, GEMINI_ATTEMPTS, isKeyRefusal, looksLikeKey } from "@/lib/geminiApi";
+import {
+  clientKeyOf,
+  firstResponding,
+  GEMINI_API,
+  GEMINI_ATTEMPTS,
+  GEMINI_MODEL,
+  geminiKeysFor,
+  isKeyRefusal,
+  looksLikeKey,
+} from "@/lib/geminiApi";
 import {
   geminiKeyId,
   quotaSnapshot,
   recordClaudeHeaders,
   recordGeminiCall,
+  recordGeminiMainSpent,
   recordGeminiQuotaError,
   recordGeminiSuccess,
 } from "@/lib/quotaState";
@@ -28,64 +39,6 @@ export const maxDuration = 120;
 const DEADLINE_MS = 112_000;
 /** Claude must start writing within this, or Gemini takes over */
 const CLAUDE_FIRST_TEXT_MS = 70_000;
-
-type Chart = z.infer<typeof ChartSchema>;
-
-function chartBlock(k: Chart, title = "NATIVE"): string {
-  const planetLines = k.planets
-    .map(
-      (p) =>
-        `${p.name}: ${p.sign} ${p.degree}, house ${p.house}, ${p.dignity}` +
-        `${p.retrograde ? ", retrograde" : ""}${p.combust ? ", combust" : ""}` +
-        `${p.nakshatra ? `, ${p.nakshatra} nakshatra` : ""}`
-    )
-    .join("\n");
-  return [
-    `=== ${title} ===`,
-    `${k.gender ?? "person"}, age ${k.ageYears ?? "unknown"}, born ${k.birthDate ?? "unknown"}`,
-    ``,
-    `=== RASI CHART D1 (Vedic, Lahiri ayanamsa, whole-sign houses) ===`,
-    `Ascendant (lagna): ${k.lagna}`,
-    planetLines,
-    k.moonNakshatra ? `Birth nakshatra (Moon): ${k.moonNakshatra}` : "",
-    ``,
-    k.houseLords?.length
-      ? `=== HOUSE LORDS AND THEIR PLACEMENTS ===\n${k.houseLords.join("\n")}`
-      : "",
-    ``,
-    k.navamsa ? `=== NAVAMSA D9 (marriage, inner strength) ===\n${k.navamsa}` : "",
-    k.dasamsa ? `=== DASAMSA D10 (career) ===\n${k.dasamsa}` : "",
-    ``,
-    `=== VIMSHOTTARI DASHA ===`,
-    `Running now: ${k.currentDasha}`,
-    k.dashaActivates ?? "",
-    k.upcomingDashas?.length
-      ? `Upcoming antardashas: ${k.upcomingDashas.join("; ")}`
-      : "",
-    ``,
-    k.transits?.length
-      ? `=== CURRENT TRANSITS, JUDGED FROM THIS CHART'S LAGNA ===\n${k.transits.join("\n")}\nSade Sati status: ${k.sadeSati ?? "unknown"}`
-      : "",
-    ``,
-    k.sav ? `=== SARVASHTAKAVARGA (bindus per sign; 28+ strong, <25 weak) ===\n${k.sav}` : "",
-    ``,
-    k.yogas.length ? `=== YOGAS / DOSHAS ===\n${k.yogas.join("\n")}` : "",
-    ``,
-    k.yogini || k.charaKarakas || k.shani
-      ? `=== CROSS-CHECK SYSTEMS ===\n${[
-          k.yogini && `Yogini dasha now: ${k.yogini}`,
-          k.charaKarakas && `Jaimini chara karakas: ${k.charaKarakas}`,
-          k.shani && `Saturn cycles (Sade Sati / Dhaiya): ${k.shani}`,
-        ]
-          .filter(Boolean)
-          .join("\n")}`
-      : "",
-    k.numerology ? `=== NUMEROLOGY ===\n${k.numerology}` : "",
-    k.currentPlace ? `Lives now in: ${k.currentPlace}` : "",
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
 
 function buildPrompt(body: z.infer<typeof BodySchema>): string {
   const parts = [chartBlock(body.kundli, body.mode === "match" ? "PERSON A (the user)" : "NATIVE")];
@@ -117,7 +70,7 @@ const RASHI_SYSTEM_PROMPT = (lang: "en" | "hi") =>
     "",
     "WRITE EXACTLY THESE FOUR SECTIONS, keeping them strictly separate:",
     "",
-    "**1. Verdict** — 2-3 sentences: what actually happens for this native in the asked life area during the asked timeframe. Direct and decisive.",
+    "**1. Verdict** — 2-3 points: what actually happens for this native in the asked life area during the asked timeframe. Direct and decisive.",
     "",
     "**2. Chart factors** — the astrological evidence ONLY. Bullets naming the house lords, their signs/houses/dignities, karakas, varga positions, ashtakavarga bindus and yogas that decide this area, each with what it means. NO dates and NO clock times in this section.",
     "",
@@ -146,9 +99,9 @@ const VERIFY_SYSTEM_PROMPT = (lang: "en" | "hi") =>
     "WRITE EXACTLY THESE THREE SECTIONS:",
     "",
     "**1. Claim-by-claim check** — split the pasted text into its individual predictions. For EACH claim, output one bullet in this exact shape:",
-    "   ✅ TRUE FOR YOU — <the claim in short> — <the placement in THIS chart that confirms it: house lord, dignity, dasha, varga, bindus>",
-    "   ⚠️ PARTLY TRUE — <the claim> — <what actually happens instead for this native, and the placement that changes it>",
-    "   ❌ NOT TRUE FOR YOU — <the claim> — <the placement in this chart that contradicts or cancels it>",
+    "   - ✅ TRUE FOR YOU — <the claim in short> — <the placement in THIS chart that confirms it: house lord, dignity, dasha, varga, bindus>",
+    "   - ⚠️ PARTLY TRUE — <the claim> — <what actually happens instead for this native, and the placement that changes it>",
+    "   - ❌ NOT TRUE FOR YOU — <the claim> — <the placement in this chart that contradicts or cancels it>",
     "   Judge strictly by this chart, never by the sign alone. A generic sign-level claim is only TRUE FOR YOU if this native's own house lords, dashas or vargas actually support it.",
     "",
     "**2. Your corrected prediction** — rewrite the forecast keeping ONLY the claims you marked TRUE or PARTLY TRUE (corrected), plus anything important the generic forecast missed that this chart clearly shows. Discard everything marked NOT TRUE. This is the prediction the native should actually rely on.",
@@ -169,7 +122,7 @@ const SYSTEM_PROMPT = (lang: "en" | "hi") =>
     "METHOD — before answering, silently work through: (1) which houses, karakas and divisional chart govern the question; (2) the condition of those house lords and karakas in D1 AND the relevant varga; (3) what the running mahadasha/antardasha and the listed upcoming antardashas promise or deny for this matter; (4) how today's transits (especially Saturn, Jupiter, Rahu and sade sati) modify it; (5) relevant yogas/doshas.",
     "",
     "ANSWER FORMAT — write a CRISP, SUMMARISED reading of 250-400 words total. Use short bullet points inside each section, covering only the most decisive factors — no padding, no repetition, no generic filler. Sections:",
-    "1. **Direct answer** — answer the EXACT question asked in the first 2-3 sentences, plainly (yes / no / mixed / when). Never dodge the question.",
+    "1. **Direct answer** — 1-2 points that answer the EXACT question asked, plainly (yes / no / mixed / when). Never dodge the question.",
     "2. **What your chart shows** — 3-5 bullets: only the placements that actually decide this answer (house, lord, varga, yoga), each with a plain-language meaning. Interpret, don't list.",
     "3. **Timing** — 2-3 bullets with exact dasha windows (dates from the data) and the key transit. If the current period denies the matter, name the next real window.",
     "4. **Supportive factors** — 2-3 bullets, strongest first.",
@@ -196,17 +149,18 @@ const SCHEDULE_SYSTEM_PROMPT = (lang: "en" | "hi") =>
     "",
     "CRITICAL RULES:",
     "• Use the supplied dates and clock times EXACTLY as given. Never invent or shift a time.",
+    "• If a day has no best window, write that there is none; never supply one.",
     "• This is for THIS native only — never a generic Moon-sign statement.",
     "• Be concrete about actions: say what to actually DO or NOT DO in each window (send the proposal, sign the papers, hold the meeting, avoid the confrontation, don't sign, don't travel).",
     "",
     "FORMAT — one block per day, in date order:",
-    "**<Day, date>** — <one-line quality verdict for this native>",
-    "  ✅ <best window with its exact start–end time> — <specific actions that suit this window in the asked area, and why the chart supports it>",
-    "  ⛔ <blocked window with its exact start–end time> — <what not to do then>",
-    "  📌 <one line: the day's main opportunity or risk for this native, tied to a placement or the running dasha>",
+    "## <Day, date> — <one-line quality verdict for this native>",
+    "- ✅ <best window with its exact start–end time> — <specific actions that suit this window in the asked area, and why the chart supports it>",
+    "- ⛔ <blocked window with its exact start–end time> — <what not to do then>",
+    "- 📌 <one line: the day's main opportunity or risk for this native, tied to a placement or the running dasha>",
     "",
     "After the day blocks add:",
-    "**Best of the period** — the single strongest date and time window for the asked area, and the one to avoid completely, each with one line of reasoning from the chart.",
+    "## Best of the period — the single strongest date and time window for the asked area, and the one to avoid completely, each with one line of reasoning from the chart.",
     "",
     "Keep it tight: no padding, no repeated boilerplate across days — each day's guidance must be different and specific. Be honest about weak days; never dress them up.",
     lang === "hi"
@@ -222,7 +176,7 @@ const MATCH_SYSTEM_PROMPT = (lang: "en" | "hi") =>
     "Guna Milan alone is a Moon-sign screen. A real match reading goes further: judge each person's 7th house, 7th lord, Venus (and Jupiter for a woman's chart), the D9 navamsa lagna and its lord, Manglik status after cancellations, the running dashas of BOTH people over the next few years, and whether their charts support each other (e.g. one's lagna lord friendly to the other's; one's Moon in the other's 7th).",
     "",
     "WRITE THESE SECTIONS:",
-    "**1. Verdict** — 2-3 sentences: is this a supportive match, a workable one with effort, or a difficult one? Decisive.",
+    "**1. Verdict** — 2-3 points: is this a supportive match, a workable one with effort, or a difficult one? Decisive.",
     "**2. Guna Milan in plain words** — what the score and any active doshas mean, and which doshas are cancelled and why.",
     "**3. Beyond the gunas** — 3-5 bullets from the two charts themselves (7th houses, Venus, D9, Manglik, mutual placements).",
     "**4. Timing** — the dasha periods of both people that favour marriage or bring strain, with dates from the data.",
@@ -232,7 +186,23 @@ const MATCH_SYSTEM_PROMPT = (lang: "en" | "hi") =>
     lang === "hi" ? "पूरा उत्तर हिंदी में लिखें।" : "Answer in English.",
   ].join("\n");
 
+/** Applied to every mode, after its own instructions */
+const POINTS = [
+  "",
+  "LAYOUT (strict, overrides any layout wording above): the whole answer is headings and points.",
+  "- Each section title is on its own line as '## Title', without numbers or asterisks.",
+  "- EVERY other line is one point starting with '- '. Never write a paragraph, an introduction or a closing remark.",
+  "- One idea per point, at most 25 words. Start the point with its key fact in **bold**.",
+  "- Use plain words; explain a Sanskrit term in brackets the first time.",
+  "- Natal placements and current transits are different: say 'transiting' whenever you mean a transit.",
+  "Before finishing, re-check every sign, house, lord and date you cite against the data.",
+].join("\n");
+
 function systemFor(body: z.infer<typeof BodySchema>): string {
+  return modePrompt(body) + "\n" + POINTS;
+}
+
+function modePrompt(body: z.infer<typeof BodySchema>): string {
   if (body.mode === "match") return MATCH_SYSTEM_PROMPT(body.lang);
   if (body.mode === "rashi") return RASHI_SYSTEM_PROMPT(body.lang);
   if (body.mode === "verify") return VERIFY_SYSTEM_PROMPT(body.lang);
@@ -257,6 +227,7 @@ type Emit = (text: string, provider: "claude" | "gemini") => void;
 
 interface Reading {
   text: string;
+  model: string;
   usage: AiUsage;
   /** cut short: length limit, refusal, deadline or a lost connection */
   incomplete: boolean;
@@ -286,6 +257,7 @@ async function askClaude(
   let outTok = 0;
   const reading = (incomplete: boolean): Reading => ({
     text,
+    model: CLAUDE_MODEL,
     usage: { inputTokens: inTok, outputTokens: outTok, costUsd: claudeCost(inTok, outTok) },
     incomplete,
   });
@@ -364,10 +336,12 @@ async function askGemini(
   if (client.aborted) return null;
   const keyId = geminiKeyId(key, fromServer);
   let text = "";
+  let usedModel: string = GEMINI_ATTEMPTS[0].model;
   let finishReason: string | null = null;
   let usageMeta: { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
   const reading = (incomplete: boolean): Reading => ({
     text,
+    model: usedModel,
     usage: {
       inputTokens: usageMeta?.promptTokenCount ?? 0,
       outputTokens: usageMeta?.candidatesTokenCount ?? 0,
@@ -409,7 +383,7 @@ async function askGemini(
         thinkingConfig: { thinkingBudget: 3072 },
       },
     });
-    const res = await firstResponding(GEMINI_ATTEMPTS, client, deadline, (model, signal) =>
+    const hit = await firstResponding(GEMINI_ATTEMPTS, client, deadline, (model, signal) =>
       fetch(`${GEMINI_API}/${model}:streamGenerateContent?alt=sse`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": key },
@@ -417,16 +391,18 @@ async function askGemini(
         signal,
       })
     );
-    if (!res) {
+    if (!hit) {
       console.error("Gemini: every model is overloaded");
       return client.aborted ? null : { kind: "busy" };
     }
+    const { res } = hit;
+    usedModel = hit.model;
     if (!res.ok && res.status !== 429) {
       const refused = isKeyRefusal(res.status, await res.text().catch(() => ""));
       console.error(`Gemini ${res.status}${refused ? ` (${fromServer ? "server" : "browser"} key refused)` : ""}`);
       return refused ? { kind: "key-rejected" } : null;
     }
-    recordGeminiCall(keyId);
+    if (usedModel === GEMINI_MODEL) recordGeminiCall(keyId);
     if (res.status === 429) {
       // Google's real quota signal — the body names the enforced limit
       const errBody = await res.json().catch(() => null);
@@ -435,6 +411,7 @@ async function askGemini(
     }
     if (!res.body) return null;
     recordGeminiSuccess(keyId);
+    if (hit.spent.includes(GEMINI_MODEL)) recordGeminiMainSpent(keyId);
 
     // Server-sent events: one JSON chunk per "data:" line
     const reader = res.body.getReader();
@@ -471,14 +448,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid-request" }, { status: 400 });
   }
 
-  // The user's own key (kept in their browser) goes first: they chose it, and
-  // it must work even when the server's key does not. The server's is the backup.
-  const clientKey = req.headers.get("x-gemini-key")?.trim() ?? "";
-  const serverKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-  const geminiKeys = [
-    ...(looksLikeKey(clientKey) && clientKey !== serverKey ? [{ key: clientKey, fromServer: false }] : []),
-    ...(serverKey ? [{ key: serverKey, fromServer: true }] : []),
-  ];
+  const clientKey = clientKeyOf(req);
+  const geminiKeys = geminiKeysFor(req);
 
   // Aborted when the browser goes away, so the provider stops writing
   const gone = new AbortController();
@@ -494,6 +465,7 @@ export async function POST(req: Request) {
       payload: {
         answer: r.text,
         provider,
+        model: r.model,
         usage: r.usage,
         incomplete: r.incomplete,
         quota: quotaSnapshot(),

@@ -5,6 +5,7 @@ import {
   quotaSnapshot,
   recordClaudeHeaders,
   recordGeminiCall,
+  recordGeminiMainSpent,
   recordGeminiQuotaError,
   recordGeminiSuccess,
 } from "./quotaState";
@@ -104,7 +105,7 @@ describe("gemini quota tracking", () => {
     expect(hit.retryAfterMs).toBe(34_000);
 
     const q = quotaSnapshot().gemini;
-    expect(q.limit).toBe(200); // Google's number, not our 250
+    expect(q.limit).toBe(200); // Google's number, not our default
     expect(q.limitConfirmed).toBe(true);
     expect(q.exhausted).toBe(true);
     expect(q.remaining).toBe(0);
@@ -140,6 +141,14 @@ describe("gemini quota tracking", () => {
     expect(q.exhausted).toBe(false);
     expect(q.used).toBeLessThan(q.limit);
     expect(q.remaining).toBeGreaterThan(0);
+  });
+
+  it("shows the main model spent without calling the day over", () => {
+    const key = geminiKeyId("main-spent", false);
+    recordGeminiSuccess(key);
+    recordGeminiMainSpent(key);
+    const q = quotaSnapshot().gemini;
+    expect([q.remaining, q.exhausted]).toEqual([0, false]);
   });
 
   it("starts a fresh count when the key changes", () => {

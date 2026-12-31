@@ -34,21 +34,32 @@ function inline(text: string, keyBase: string): ReactNode[] {
 type Block =
   | { kind: "h"; level: number; text: string }
   | { kind: "ul"; items: { text: string; indent: number }[] }
-  | { kind: "ol"; items: string[] }
-  | { kind: "p"; text: string };
+  | { kind: "ol"; items: string[] };
 
 function parse(src: string): Block[] {
   const blocks: Block[] = [];
   const lines = src.replace(/\r/g, "").split("\n");
   let para: string[] = [];
   const flush = () => {
-    if (para.length) blocks.push({ kind: "p", text: para.join(" ") });
+    // Readings are shown as points, even when the model slips into prose
+    if (para.length) blocks.push({ kind: "ul", items: [{ text: para.join(" "), indent: 0 }] });
     para = [];
   };
   for (const raw of lines) {
     const line = raw.trimEnd();
     if (!line.trim()) {
       flush();
+      continue;
+    }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flush(); // a horizontal rule: the headings already separate sections
+      continue;
+    }
+    // "**Title**" or "1. **Title**" alone on a line is a heading
+    const title = /^\s*(?:\d+[.)]\s*)?\*\*([^*]+)\*\*:?\s*$/.exec(line);
+    if (title) {
+      flush();
+      blocks.push({ kind: "h", level: 3, text: title[1].replace(/^\d+[.)]\s*/, "") });
       continue;
     }
     const h = /^(#{1,4})\s+(.*)$/.exec(line.trim());
@@ -94,7 +105,7 @@ export const Markdown = memo(function Markdown({
         const k = `b${i}`;
         if (b.kind === "h") {
           return (
-            <p key={k} className={`pt-1 font-semibold text-(--color-gold-soft) ${b.level <= 2 ? "text-base" : "text-sm"}`}>
+            <p key={k} role="heading" aria-level={3} className={`pt-2 font-semibold text-(--color-gold-soft) ${b.level <= 2 ? "text-base" : "text-sm"}`}>
               {inline(b.text, k)}
             </p>
           );
@@ -111,19 +122,16 @@ export const Markdown = memo(function Markdown({
             </ul>
           );
         }
-        if (b.kind === "ol") {
-          return (
-            <ol key={k} className="space-y-1">
-              {b.items.map((it, j) => (
-                <li key={j} className="flex gap-2">
-                  <span className="accent-text select-none tabular-nums">{j + 1}.</span>
-                  <span>{inline(it, `${k}-${j}`)}</span>
-                </li>
-              ))}
-            </ol>
-          );
-        }
-        return <p key={k}>{inline(b.text, k)}</p>;
+        return (
+          <ol key={k} className="space-y-1">
+            {b.items.map((it, j) => (
+              <li key={j} className="flex gap-2">
+                <span className="accent-text select-none tabular-nums">{j + 1}.</span>
+                <span>{inline(it, `${k}-${j}`)}</span>
+              </li>
+            ))}
+          </ol>
+        );
       })}
     </div>
   );
