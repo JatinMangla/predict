@@ -103,8 +103,10 @@ export function buildKundliSummary(kundli: Kundli, currentPlace?: string) {
     ...shani.dhaiya.filter((d) => d.end > now).slice(0, 2).map(spanLine),
   ].join("; ");
   const n = kundli.numerology;
+  // 0 = no Latin letters in the name, so there is no name number to report
   const compound = chaldeanCompound(kundli.birth.name);
-  const numerology = `Moolank ${n.birthdayNumber}, Bhagyank ${n.lifePathNumber}, Chaldean name number ${compound}/${reduceNumber(compound)}, personal year ${n.personalYear}`;
+  const nameNumber = compound ? `Chaldean name number ${compound}/${reduceNumber(compound)}, ` : "";
+  const numerology = `Moolank ${n.birthdayNumber}, Bhagyank ${n.lifePathNumber}, ${nameNumber}personal year ${n.personalYear}`;
 
   const age = Math.floor(
     (now - kundli.utcMs) / (365.25 * 86400 * 1000)

@@ -4,7 +4,7 @@
 // bullet and numbered lists, and paragraphs. Builds React elements directly —
 // no HTML injection, no dependency. Readings used to show raw asterisks.
 
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 
 function inline(text: string, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -80,8 +80,14 @@ function parse(src: string): Block[] {
   return blocks;
 }
 
-export function Markdown({ text, className = "" }: { text: string; className?: string }) {
-  const blocks = parse(text);
+export const Markdown = memo(function Markdown({
+  text,
+  className = "",
+}: {
+  text: string;
+  className?: string;
+}) {
+  const blocks = useMemo(() => parse(text), [text]);
   return (
     <div className={`space-y-2 text-sm leading-relaxed ${className}`}>
       {blocks.map((b, i) => {
@@ -121,5 +127,4 @@ export function Markdown({ text, className = "" }: { text: string; className?: s
       })}
     </div>
   );
-}
-
+});

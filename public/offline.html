@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offline · Kundli Predict</title>
+<script>
+  try {
+    var t = localStorage.getItem("theme");
+    document.documentElement.dataset.theme =
+      t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  } catch (e) {}
+</script>
+<style>
+  :root { color-scheme: dark; --surface: #0a1719; --card: #112326; --line: #28464a; --ink: #e9f1ef; --soft: #9db6b4; --accent: #f0a93b; --on: #14110a; }
+  :root[data-theme="light"] { color-scheme: light; --surface: #eef4f3; --card: #ffffff; --line: #c3d5d2; --ink: #0f2a2d; --soft: #48646a; --accent: #9a5b00; --on: #ffffff; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; box-sizing: border-box; background: var(--surface); color: var(--ink); font: 1rem/1.6 system-ui, "Noto Sans Devanagari", sans-serif; }
+  main { width: 100%; max-width: 28rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.875rem; padding: 1.5rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
+  p { color: var(--soft); margin: 0 0 0.75rem; }
+  ul { list-style: none; padding: 0; margin: 1rem 0; }
+  a, button { display: flex; align-items: center; min-height: 2.75rem; padding: 0 1rem; border-radius: 0.625rem; border: 1px solid var(--line); color: var(--ink); text-decoration: none; font: inherit; }
+  li { margin-bottom: 0.5rem; }
+  button { width: 100%; justify-content: center; background: var(--accent); border-color: var(--accent); color: var(--on); cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>You are offline</h1>
+  <p>This page has not been saved on this device yet. Open one of the pages below, or connect to the internet and try again.</p>
+  <div lang="hi">
+    <h1>आप ऑफ़लाइन हैं</h1>
+    <p>यह पेज अभी इस डिवाइस पर सहेजा नहीं गया है। नीचे का कोई पेज खोलें, या इंटरनेट से जुड़कर दोबारा प्रयास करें।</p>
+  </div>
+  <ul>
+    <li><a href="/">Today and saved kundlis · आज और सहेजी कुंडलियाँ</a></li>
+    <li><a href="/calendar">Panchang · पंचांग</a></li>
+    <li><a href="/match">Match · मिलान</a></li>
+    <li><a href="/new">New kundli · नई कुंडली</a></li>
+    <li><a href="/settings">Settings · सेटिंग्स</a></li>
+  </ul>
+  <button type="button" onclick="location.reload()">Try again · दोबारा प्रयास करें</button>
+</main>
+</body>
+</html>

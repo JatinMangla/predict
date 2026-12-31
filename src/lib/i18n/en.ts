@@ -181,7 +181,7 @@ export const en = {
   precisionTiming: "Precision Timing",
   timingNav: "Precision Timing",
   precisionTimingNote:
-    "The classical five-step funnel: birth-time confidence → does the chart promise it → which dasha years → which transit weeks → the exact day and clock window.",
+    "Finds the days and hours when your chart, dasha and transits all support a goal.",
   pickGoalHint: "Pick what you want to time",
   step1Title: "Birth-time confidence (rectification)",
   step1Sub: "How exact your birth minute must be for this reading to hold",
@@ -213,13 +213,13 @@ export const en = {
   lagnaBasedNote:
     "Every judgement here comes from YOUR birth chart — your lagna, your house lords, your own ashtakavarga bindus and your running dasha. Nothing is based on what your Moon sign means for people in general.",
   planetPeriodsNote:
-    "Each planet's current sign with the exact moment it entered and when it leaves. Chips show what it is activating in your chart right now.",
+    "Each planet's current sign with the exact moment it entered and when it leaves. The notes show what it is activating in your chart right now.",
   verifyForecast: "Check any forecast against your chart",
   verifyForecastNote:
     "Heard a prediction for your Moon sign (YouTube, TV, an app)? Paste it here. Every claim is tested against YOUR chart: what your chart supports is kept, what it contradicts is discarded — and where they conflict, your chart decides.",
   verifyPlaceholder: "Paste the prediction you heard or read…",
   checkAgainstMyChart: "Check against my kundli",
-  getAiInsight: "✨ Get AI insight",
+  getAiInsight: "Get AI insight",
   supportiveFactors: "Supportive factors",
   challengesLabel: "Challenges",
   predictionFor: "Prediction for",
@@ -257,8 +257,13 @@ export const en = {
   engineAnswer: "Kundli Engine",
   aiAnswer: "AI-assisted",
   confidence: "Confidence",
-  aiUnavailable: "AI is unavailable (offline or no API key). Showing the kundli engine's answer.",
+  aiUnavailable: "AI could not answer: you may be offline, or no AI key is set. Check the connection and Settings, then try again.",
   aiThinking: "Consulting AI…",
+  aiChecking: "Checking AI availability…",
+  aiSignedOut: "Your sign-in has expired. Sign in again, then retry.",
+  aiIncomplete: "This answer was cut short. Retry to get the full reading.",
+  retry: "Retry",
+  stop: "Stop",
   lowConfidenceNote: "The engine's confidence is low — you can ask AI for a deeper reading.",
   history: "Previous Questions",
 
@@ -302,7 +307,7 @@ export const en = {
   calls: "calls",
   free: "free",
   geminiKeyLocal: "Gemini API key (free)",
-  geminiKeyNote: "Stored only in this browser, never on the server. Get a free key (no billing/credit card) at aistudio.google.com/apikey.",
+  geminiKeyNote: "Saved in this browser and sent with each AI request. It is used only when the server has no Gemini key of its own. Get a free key at aistudio.google.com/apikey.",
   keySaved: "Key saved",
   keyRemoved: "Key removed",
   dataNote: "All profiles are stored only on this device (browser storage).",

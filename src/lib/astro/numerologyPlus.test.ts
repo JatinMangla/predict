@@ -8,6 +8,7 @@ import {
   numberRelation,
   checkName,
 } from "./numerologyPlus";
+import { computeNumerology } from "./numerology";
 
 describe("Chaldean", () => {
   it("uses Cheiro's values (no letter is 9)", () => {
@@ -66,10 +67,25 @@ describe("name compatibility", () => {
     expect(numberRelation(3, 3)).toBe("friendly");
   });
   it("suggests only numbers that clash with neither birth number", () => {
-    const c = checkName("Test", 1, 8);
+    const c = checkName("Test", 1, 8)!;
     for (const n of c.suggestedNumbers) {
       expect(numberRelation(n, 1)).not.toBe("hostile");
       expect(numberRelation(n, 8)).not.toBe("hostile");
     }
+  });
+});
+
+describe("names without Latin letters", () => {
+  it("checkName returns null instead of crashing", () => {
+    expect(checkName("राहुल शर्मा", 1, 8)).toBeNull();
+    expect(checkName("", 1, 8)).toBeNull();
+  });
+
+  it("computeNumerology leaves the name numbers undefined, not 0", () => {
+    const n = computeNumerology("राहुल शर्मा", "1990-05-15");
+    expect(n.expressionNumber).toBeUndefined();
+    expect(n.soulUrgeNumber).toBeUndefined();
+    expect(n.personalityNumber).toBeUndefined();
+    expect(n.birthdayNumber).toBe(6);
   });
 });

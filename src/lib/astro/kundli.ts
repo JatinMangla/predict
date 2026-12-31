@@ -1,7 +1,7 @@
 // Kundli assembly: birth details in, complete chart out. Runs entirely
-// client-side; the only external dependency is luxon for timezone conversion.
+// client-side; time zones come from the platform's Intl data (zone.ts).
 
-import { DateTime } from "luxon";
+import { isValidZone, parseWall, wallIssue, wallToUtc } from "./zone";
 import type {
   BirthDetails,
   Kundli,
@@ -28,11 +28,22 @@ import { computeNumerology } from "./numerology";
 
 /** Convert local birth date-time + IANA zone to UTC milliseconds */
 export function birthToUtcMs(localDateTime: string, timezone: string): number {
-  const dt = DateTime.fromISO(localDateTime, { zone: timezone });
-  if (!dt.isValid) {
-    throw new Error(`Invalid birth time: ${dt.invalidReason ?? "unknown"}`);
-  }
-  return dt.toUTC().toMillis();
+  const wall = parseWall(localDateTime);
+  if (wall === null) throw new Error(`Invalid birth time: ${localDateTime}`);
+  if (!isValidZone(timezone)) throw new Error(`Unknown time zone: ${timezone}`);
+  return wallToUtc(timezone, wall);
+}
+
+/**
+ * "gap": the wall-clock time never happened (clocks jumped forward).
+ * "ambiguous": it happened twice (clocks went back). Otherwise null.
+ */
+export function birthTimeIssue(
+  localDateTime: string,
+  timezone: string
+): "gap" | "ambiguous" | null {
+  const wall = parseWall(localDateTime);
+  return wall === null || !isValidZone(timezone) ? null : wallIssue(timezone, wall);
 }
 
 /** Whole-sign house of a sign relative to the lagna sign (1–12) */

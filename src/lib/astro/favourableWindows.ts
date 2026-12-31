@@ -18,6 +18,7 @@ import {
   type CalendarDayInfo,
 } from "./hinduCalendar";
 import { binduFor, dashaContext, functionalNature } from "./chartJudgement";
+import { civilDate, zoneName } from "./civil";
 
 /** Weekday rulers, Sunday first */
 export const VARA_LORDS: PlanetId[] = [
@@ -33,6 +34,8 @@ export const VARA_LORDS: PlanetId[] = [
 export interface FavourableWindow {
   /** UTC ms of local midnight for the day */
   dayStartMs: number;
+  /** civil date "yyyy-mm-dd" in the scan's time zone */
+  date: string;
   /** 0–8 tarabala index */
   taraIndex: number;
   taraName: { en: string; hi: string };
@@ -116,6 +119,7 @@ function scoreDay(
   const tm = dayTimings(day);
   return {
     dayStartMs: day.dayStartMs,
+    date: day.date,
     taraIndex,
     taraName: tara.name,
     taraGood: tara.good,
@@ -136,8 +140,9 @@ function scoreDay(
 }
 
 /**
- * Scan `days` days from `fromMs`, scoring each against THIS chart for the
- * given life area (its houses and karakas).
+ * Scan `days` civil days starting with the one containing `fromMs`, scoring
+ * each against THIS chart for the given life area (its houses and karakas).
+ * `timeZone` is the IANA zone of those days ("" = device zone).
  */
 export function personalDayWindows(
   kundli: Kundli,
@@ -145,45 +150,32 @@ export function personalDayWindows(
   karakas: PlanetId[],
   fromMs: number,
   days: number,
-  tzOffsetMinutes: number,
+  timeZone: string,
   /** where the native is NOW — sunrise-based clock windows follow this */
   where?: { latitude: number; longitude: number }
 ): FavourableWindow[] {
   const moon = kundli.planets.find((p) => p.id === "Moon")!;
   const lat = where?.latitude ?? kundli.birth.latitude;
   const lon = where?.longitude ?? kundli.birth.longitude;
-  const start = new Date(fromMs);
+  const first = civilDate(fromMs, zoneName(timeZone));
   const out: FavourableWindow[] = [];
 
-  let cursorYear = start.getFullYear();
-  let cursorMonth = start.getMonth();
-  const endMs = fromMs + days * 86400 * 1000;
+  let year = Number(first.slice(0, 4));
+  let month = Number(first.slice(5, 7)) - 1;
 
-  for (let guard = 0; guard < 14 && out.length < days + 31; guard++) {
-    const month = buildMonthCalendar(
-      cursorYear,
-      cursorMonth,
-      lat,
-      lon,
-      tzOffsetMinutes
-    );
-    for (const d of month) {
-      // Skip days that are already over: the previous day ends exactly at a
-      // midnight `fromMs`, so this must be `<=`, not `<`, or that day leaks in.
-      if (d.dayStartMs + 86400 * 1000 <= fromMs) continue;
-      // `endMs` is the first instant past the range, so a day starting on it
-      // belongs to the next window.
-      if (d.dayStartMs >= endMs) break;
+  for (let guard = 0; guard < 15 && out.length < days; guard++) {
+    for (const d of buildMonthCalendar(year, month, lat, lon, timeZone)) {
+      if (d.date < first) continue;
+      if (out.length >= days) break;
       out.push(scoreDay(kundli, d, moon.nakshatra, areaHouses, karakas));
     }
-    if (month.length && month[month.length - 1].dayStartMs > endMs) break;
-    cursorMonth += 1;
-    if (cursorMonth > 11) {
-      cursorMonth = 0;
-      cursorYear += 1;
+    month += 1;
+    if (month > 11) {
+      month = 0;
+      year += 1;
     }
   }
-  return out.sort((a, b) => a.dayStartMs - b.dayStartMs);
+  return out;
 }
 
 /** The best N days in the scanned range, strongest first */

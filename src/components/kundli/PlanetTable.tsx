@@ -14,7 +14,7 @@ export function PlanetTable({ kundli }: { kundli: Kundli }) {
 
   return (
     <div className="card overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[640px] print:min-w-0 text-sm">
         <thead>
           <tr className="border-b border-(--color-line) text-left text-(--color-ink-soft)">
             <th className="px-4 py-3">{t("planet")}</th>

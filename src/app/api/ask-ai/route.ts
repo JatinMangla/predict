@@ -3,37 +3,30 @@
 // Provider order: Anthropic Claude → Google Gemini (free tier) → 503.
 // Streams NDJSON when asked ({"type":"delta"} … {"type":"done"}) so a long
 // reading appears as it is written instead of after a 30-second spinner.
-// Auth-gated, zod-validated, rate-limited. API keys never reach the client.
+// Auth-gated and zod-validated; the only limits are the providers' own.
+// API keys never reach the client.
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { BodySchema, ChartSchema } from "@/lib/aiSchema";
 import Anthropic from "@anthropic-ai/sdk";
-import { auth } from "@/auth";
+import { auth, isAllowedEmail } from "@/auth";
 import {
   geminiKeyId,
   quotaSnapshot,
   recordClaudeHeaders,
   recordGeminiCall,
   recordGeminiQuotaError,
+  recordGeminiSuccess,
 } from "@/lib/quotaState";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-// Simple in-memory per-user rate limit (single-user app; resets per instance)
-const hits = new Map<string, number[]>();
-const LIMIT = 10;
-const WINDOW_MS = 60_000;
-
-function rateLimited(key: string): boolean {
-  const now = Date.now();
-  const arr = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (arr.length >= LIMIT) return true;
-  arr.push(now);
-  hits.set(key, arr);
-  return false;
-}
+/** Both providers share this budget, kept below maxDuration */
+const DEADLINE_MS = 112_000;
+/** Claude must start writing within this, or Gemini takes over */
+const CLAUDE_FIRST_TEXT_MS = 70_000;
 
 type Chart = z.infer<typeof ChartSchema>;
 
@@ -259,58 +252,96 @@ function claudeCost(inTok: number, outTok: number): number {
   return (inTok * 4 + outTok * 20) / 1_000_000;
 }
 
-type Emit = (text: string) => void;
+type Emit = (text: string, provider: "claude" | "gemini") => void;
+
+interface Reading {
+  text: string;
+  usage: AiUsage;
+  /** cut short: length limit, refusal, deadline or a lost connection */
+  incomplete: boolean;
+}
 
 /**
  * Claude reading, streamed through `emit`. Returns null when Claude is not
- * configured or failed BEFORE writing anything (so Gemini can take over);
- * throws if it failed mid-answer (the partial text is already on screen).
+ * configured or wrote nothing (so Gemini can take over). Once text has been
+ * written it is always returned, flagged `incomplete` if it stopped early.
  */
 async function askClaude(
   body: z.infer<typeof BodySchema>,
-  emit: Emit
-): Promise<{ text: string; usage: AiUsage } | null> {
-  if (!process.env.ANTHROPIC_API_KEY) return null;
+  emit: Emit,
+  client: AbortSignal,
+  deadline: number
+): Promise<Reading | null> {
+  if (!process.env.ANTHROPIC_API_KEY || client.aborted) return null;
+  const left = Math.max(1, deadline - Date.now());
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  client.addEventListener("abort", stop);
+  const overall = setTimeout(stop, left);
+  const firstText = setTimeout(stop, Math.min(CLAUDE_FIRST_TEXT_MS, left));
+
   let text = "";
+  let inTok = 0;
+  let outTok = 0;
+  const reading = (incomplete: boolean): Reading => ({
+    text,
+    usage: { inputTokens: inTok, outputTokens: outTok, costUsd: claudeCost(inTok, outTok) },
+    incomplete,
+  });
   try {
-    const client = new Anthropic();
-    const stream = client.beta.messages.stream({
-      model: CLAUDE_MODEL,
-      max_tokens: 16000,
-      thinking: { type: "adaptive" },
-      // a considered reading, not a chat reply — Opus 5.5 defaults to medium
-      output_config: { effort: "high" },
-      // on a safety decline the API re-runs the request on the fallback model
-      betas: ["server-side-fallback-2026-06-01"],
-      fallbacks: [{ model: "claude-opus-4-8" }],
-      system: systemFor(body),
-      messages: [{ role: "user", content: buildPrompt(body) }],
-    });
+    const anthropic = new Anthropic();
+    const stream = anthropic.beta.messages.stream(
+      {
+        model: CLAUDE_MODEL,
+        max_tokens: 16000,
+        thinking: { type: "adaptive" },
+        // a considered reading, not a chat reply — Opus 5.5 defaults to medium
+        output_config: { effort: "high" },
+        // on a safety decline the API re-runs the request on the fallback model
+        betas: ["server-side-fallback-2026-06-01"],
+        fallbacks: [{ model: "claude-opus-4-8" }],
+        system: systemFor(body),
+        messages: [{ role: "user", content: buildPrompt(body) }],
+      },
+      { signal: abort.signal, timeout: left }
+    );
     // the anthropic-ratelimit-* headers feed the quota meter
     stream
       .withResponse()
       .then(({ response }) => recordClaudeHeaders(response.headers))
       .catch(() => {});
+    let stopReason: string | null = null;
     for await (const event of stream) {
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      if (event.type === "message_start") {
+        inTok = event.message.usage.input_tokens;
+      } else if (event.type === "message_delta") {
+        outTok = event.usage.output_tokens;
+        stopReason = event.delta.stop_reason;
+      } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        clearTimeout(firstText);
         text += event.delta.text;
-        emit(event.delta.text);
+        emit(event.delta.text, "claude");
       }
     }
-    const final = await stream.finalMessage();
-    if (final.stop_reason === "refusal" && !text) return null;
     if (!text) return null;
-    const inTok = final.usage.input_tokens;
-    const outTok = final.usage.output_tokens;
-    return { text, usage: { inputTokens: inTok, outputTokens: outTok, costUsd: claudeCost(inTok, outTok) } };
+    return reading(
+      abort.signal.aborted ||
+        stopReason === null ||
+        stopReason === "max_tokens" ||
+        stopReason === "refusal" ||
+        stopReason === "model_context_window_exceeded"
+    );
   } catch (err) {
-    if (text) throw err;
     if (err instanceof Anthropic.APIError) {
       console.error(`Claude ${err.status}: ${err.message}`);
     } else {
       console.error("Claude call failed", err);
     }
-    return null;
+    return text ? reading(true) : null;
+  } finally {
+    clearTimeout(overall);
+    clearTimeout(firstText);
+    client.removeEventListener("abort", stop);
   }
 }
 
@@ -324,15 +355,50 @@ type GeminiQuotaHit = {
 async function askGemini(
   body: z.infer<typeof BodySchema>,
   clientKey: string | null,
-  emit: Emit
-): Promise<{ text: string; usage: AiUsage } | GeminiQuotaHit | null> {
+  emit: Emit,
+  client: AbortSignal,
+  deadline: number
+): Promise<Reading | GeminiQuotaHit | null> {
   // Server key first; otherwise the user's own free-tier key sent from the
   // browser (stored only client-side).
   const serverKey = process.env.GEMINI_API_KEY;
   const key = serverKey || clientKey;
-  if (!key) return null;
+  if (!key || client.aborted) return null;
   const keyId = geminiKeyId(key, Boolean(serverKey));
   let text = "";
+  let finishReason: string | null = null;
+  let usageMeta: { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
+  const reading = (incomplete: boolean): Reading => ({
+    text,
+    usage: {
+      inputTokens: usageMeta?.promptTokenCount ?? 0,
+      outputTokens: usageMeta?.candidatesTokenCount ?? 0,
+      costUsd: 0, // Gemini flash free tier
+    },
+    incomplete,
+  });
+
+  // One server-sent event line: "data: {json}"
+  const take = (raw: string) => {
+    const line = raw.trim();
+    if (!line.startsWith("data:")) return;
+    let chunk;
+    try {
+      chunk = JSON.parse(line.slice(5));
+    } catch {
+      return; // a malformed chunk — skip it, the next one carries on
+    }
+    const candidate = chunk?.candidates?.[0];
+    const parts: { text?: string; thought?: boolean }[] = candidate?.content?.parts ?? [];
+    for (const p of parts) {
+      if (p.thought || !p.text) continue; // never surface the model's reasoning
+      text += p.text;
+      emit(p.text, "gemini");
+    }
+    if (candidate?.finishReason) finishReason = candidate.finishReason;
+    if (chunk?.usageMetadata) usageMeta = chunk.usageMetadata;
+  };
+
   try {
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse",
@@ -353,7 +419,7 @@ async function askGemini(
             thinkingConfig: { thinkingBudget: 3072 },
           },
         }),
-        signal: AbortSignal.timeout(110_000),
+        signal: AbortSignal.any([client, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]),
       }
     );
     // The request reached Google, so it counts against the free tier whatever
@@ -369,59 +435,34 @@ async function askGemini(
       console.error(`Gemini ${res.status}`);
       return null;
     }
+    recordGeminiSuccess(keyId);
 
     // Server-sent events: one JSON chunk per "data:" line
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "";
-    let usageMeta: { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       buf += decoder.decode(value, { stream: true });
       let nl: number;
       while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
+        take(buf.slice(0, nl));
         buf = buf.slice(nl + 1);
-        if (!line.startsWith("data:")) continue;
-        try {
-          const chunk = JSON.parse(line.slice(5));
-          const parts: { text?: string; thought?: boolean }[] =
-            chunk?.candidates?.[0]?.content?.parts ?? [];
-          for (const p of parts) {
-            if (p.thought || !p.text) continue; // never surface the model's reasoning
-            text += p.text;
-            emit(p.text);
-          }
-          if (chunk?.usageMetadata) usageMeta = chunk.usageMetadata;
-        } catch {
-          // a malformed chunk — skip it, the next one carries on
-        }
       }
     }
-    if (!text) return null;
-    return {
-      text,
-      usage: {
-        inputTokens: usageMeta?.promptTokenCount ?? 0,
-        outputTokens: usageMeta?.candidatesTokenCount ?? 0,
-        costUsd: 0, // Gemini flash free tier
-      },
-    };
+    take(buf + decoder.decode());
+    return text ? reading(finishReason !== "STOP") : null;
   } catch (err) {
-    if (text) throw err;
     console.error("Gemini call failed", err);
-    return null;
+    return text ? reading(true) : null;
   }
 }
 
 export async function POST(req: Request) {
   const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  if (rateLimited(session.user.email)) {
-    return NextResponse.json({ error: "rate-limited" }, { status: 429 });
+  if (!isAllowedEmail(session?.user?.email)) {
+    return NextResponse.json({ error: "signed-out" }, { status: 401 });
   }
 
   let body: z.infer<typeof BodySchema>;
@@ -438,14 +479,28 @@ export async function POST(req: Request) {
     ? rawClientKey
     : null;
 
+  // Aborted when the browser goes away, so the provider stops writing
+  const gone = new AbortController();
+  if (req.signal.aborted) gone.abort();
+  req.signal.addEventListener("abort", () => gone.abort());
+
   // One pipeline for both response styles: `emit` streams deltas when the
   // client asked for a stream and is a no-op otherwise.
   const run = async (emit: Emit): Promise<{ status: number; payload: Record<string, unknown> }> => {
-    const claude = await askClaude(body, emit);
-    if (claude) {
-      return { status: 200, payload: { answer: claude.text, provider: "claude", usage: claude.usage, quota: quotaSnapshot() } };
-    }
-    const gemini = await askGemini(body, clientKey, emit);
+    const deadline = Date.now() + DEADLINE_MS;
+    const done = (provider: "claude" | "gemini", r: Reading) => ({
+      status: 200,
+      payload: {
+        answer: r.text,
+        provider,
+        usage: r.usage,
+        incomplete: r.incomplete,
+        quota: quotaSnapshot(),
+      },
+    });
+    const claude = await askClaude(body, emit, gone.signal, deadline);
+    if (claude) return done("claude", claude);
+    const gemini = await askGemini(body, clientKey, emit, gone.signal, deadline);
     if (gemini && "kind" in gemini) {
       // Google's own quota signal — a per-minute burst clears by itself, a
       // per-day exhaustion lasts until midnight US-Pacific.
@@ -458,9 +513,7 @@ export async function POST(req: Request) {
         },
       };
     }
-    if (gemini) {
-      return { status: 200, payload: { answer: gemini.text, provider: "gemini", usage: gemini.usage, quota: quotaSnapshot() } };
-    }
+    if (gemini) return done("gemini", gemini);
     return { status: 503, payload: { error: "no-ai-available" } };
   };
 
@@ -474,18 +527,37 @@ export async function POST(req: Request) {
   }
 
   const encoder = new TextEncoder();
+  let closed = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (obj: Record<string, unknown>) =>
-        controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+      const send = (obj: Record<string, unknown>) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+        } catch {
+          closed = true;
+          gone.abort();
+        }
+      };
       try {
-        const r = await run((text) => send({ type: "delta", text }));
+        const r = await run((text, provider) => send({ type: "delta", text, provider }));
         send(r.status === 200 ? { type: "done", ...r.payload } : { type: "error", status: r.status, ...r.payload });
       } catch {
         send({ type: "error", status: 502, error: "interrupted" });
       } finally {
-        controller.close();
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            // already closed or cancelled by the client
+          }
+        }
       }
+    },
+    cancel() {
+      closed = true;
+      gone.abort();
     },
   });
   return new Response(stream, {
@@ -506,8 +578,8 @@ export async function POST(req: Request) {
  */
 export async function GET() {
   const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!isAllowedEmail(session?.user?.email)) {
+    return NextResponse.json({ error: "signed-out" }, { status: 401 });
   }
   return NextResponse.json(
     {

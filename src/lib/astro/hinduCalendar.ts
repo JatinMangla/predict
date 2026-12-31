@@ -3,7 +3,8 @@
 // month name, Vikram Samvat year, and special-day markers.
 
 import { SearchMoonPhase } from "astronomy-engine";
-import { siderealLongitude, sunriseSunsetOnDate } from "./ephemeris";
+import { siderealLongitude, riseSetAfter } from "./ephemeris";
+import { civilMidnight, zoneName } from "./civil";
 import { nakshatraOf } from "./nakshatra";
 import { norm360 } from "./constants";
 
@@ -14,6 +15,10 @@ export interface CalendarDayInfo {
   refMs: number;
   /** ms at local midnight (cell identity) */
   dayStartMs: number;
+  /** ms at the next local midnight (23 or 25 h later on DST days) */
+  dayEndMs: number;
+  /** civil date "yyyy-mm-dd" in the calendar's time zone */
+  date: string;
   /** Gregorian day of month */
   day: number;
   /** 0–6, 0 = Sunday (local weekday) */
@@ -45,6 +50,8 @@ export interface CalendarDayInfo {
   isEkadashi: boolean;
   /** set when the Sun enters a new sidereal sign this day (Sankranti) */
   sankrantiSign?: number;
+  /** UTC ms of that ingress */
+  sankrantiMs?: number;
 }
 
 export interface LunarMonthInfo {
@@ -136,14 +143,18 @@ function lunarMonthResolver(): (ms: number) => LunarMonthInfo {
 // ── Festivals (Amanta lunar month + tithi rules; solar for sankrantis) ──
 // tithi encoding: 0–14 = Shukla 1..Purnima, 15–29 = Krishna 1..Amavasya
 
-// `night: true` = the festival follows the tithi running at night (nishita/
-// pradosh rule: Shivratri, Janmashtami, Diwali…) rather than at sunrise.
+// A festival is observed on the day whose tithi prevails at its own moment:
+// sunrise by default; "moonrise" (Karwa Chauth), "pradosh" (early evening:
+// Holika Dahan, Diwali), "nishita" (midnight: Shivratri, Janmashtami).
+// "nextDay" = the day after the festival listed just before it.
+type TimeRule = "moonrise" | "pradosh" | "nishita" | "nextDay";
+
 const FESTIVALS: {
   month: number;
   tithi: number;
   en: string;
   hi: string;
-  night?: boolean;
+  rule?: TimeRule;
 }[] = [
   { month: 0, tithi: 0, en: "Gudi Padwa · Chaitra Navratri begins", hi: "गुड़ी पड़वा · चैत्र नवरात्रि आरंभ" },
   { month: 0, tithi: 8, en: "Rama Navami", hi: "राम नवमी" },
@@ -156,7 +167,7 @@ const FESTIVALS: {
   { month: 3, tithi: 14, en: "Guru Purnima", hi: "गुरु पूर्णिमा" },
   { month: 4, tithi: 4, en: "Nag Panchami", hi: "नाग पंचमी" },
   { month: 4, tithi: 14, en: "Raksha Bandhan", hi: "रक्षा बंधन" },
-  { month: 4, tithi: 22, en: "Krishna Janmashtami", hi: "कृष्ण जन्माष्टमी", night: true },
+  { month: 4, tithi: 22, en: "Krishna Janmashtami", hi: "कृष्ण जन्माष्टमी", rule: "nishita" },
   { month: 5, tithi: 3, en: "Ganesh Chaturthi", hi: "गणेश चतुर्थी" },
   { month: 5, tithi: 13, en: "Anant Chaturdashi", hi: "अनंत चतुर्दशी" },
   { month: 5, tithi: 15, en: "Pitru Paksha begins", hi: "पितृ पक्ष आरंभ" },
@@ -164,10 +175,10 @@ const FESTIVALS: {
   { month: 6, tithi: 0, en: "Sharad Navratri begins", hi: "शारदीय नवरात्रि आरंभ" },
   { month: 6, tithi: 7, en: "Durga Ashtami", hi: "दुर्गा अष्टमी" },
   { month: 6, tithi: 9, en: "Dussehra (Vijayadashami)", hi: "दशहरा (विजयादशमी)" },
-  { month: 6, tithi: 14, en: "Sharad Purnima", hi: "शरद पूर्णिमा", night: true },
-  { month: 6, tithi: 18, en: "Karwa Chauth", hi: "करवा चौथ", night: true },
+  { month: 6, tithi: 14, en: "Sharad Purnima", hi: "शरद पूर्णिमा", rule: "nishita" },
+  { month: 6, tithi: 18, en: "Karwa Chauth", hi: "करवा चौथ", rule: "moonrise" },
   { month: 6, tithi: 27, en: "Dhanteras", hi: "धनतेरस" },
-  { month: 6, tithi: 29, en: "Diwali (Lakshmi Puja)", hi: "दिवाली (लक्ष्मी पूजा)", night: true },
+  { month: 6, tithi: 29, en: "Diwali (Lakshmi Puja)", hi: "दिवाली (लक्ष्मी पूजा)", rule: "pradosh" },
   { month: 7, tithi: 0, en: "Govardhan Puja", hi: "गोवर्धन पूजा" },
   { month: 7, tithi: 1, en: "Bhai Dooj", hi: "भाई दूज" },
   { month: 7, tithi: 5, en: "Chhath Puja", hi: "छठ पूजा" },
@@ -175,9 +186,9 @@ const FESTIVALS: {
   { month: 7, tithi: 14, en: "Kartik Purnima · Dev Deepawali", hi: "कार्तिक पूर्णिमा · देव दीपावली" },
   { month: 8, tithi: 10, en: "Gita Jayanti", hi: "गीता जयंती" },
   { month: 10, tithi: 4, en: "Vasant Panchami", hi: "वसंत पंचमी" },
-  { month: 10, tithi: 28, en: "Maha Shivratri", hi: "महाशिवरात्रि", night: true },
-  { month: 11, tithi: 14, en: "Holika Dahan", hi: "होलिका दहन", night: true },
-  { month: 11, tithi: 15, en: "Holi (Dhulandi)", hi: "होली (धुलंडी)", night: true },
+  { month: 10, tithi: 28, en: "Maha Shivratri", hi: "महाशिवरात्रि", rule: "nishita" },
+  { month: 11, tithi: 14, en: "Holika Dahan", hi: "होलिका दहन", rule: "pradosh" },
+  { month: 11, tithi: 15, en: "Holi (Dhulandi)", hi: "होली (धुलंडी)", rule: "nextDay" },
 ];
 
 const SANKRANTI_FESTIVALS: Record<number, { en: string; hi: string }> = {
@@ -334,86 +345,184 @@ export function personalDayQuality(
   return { taraIndex, taraGood, chandraHouse, chandraGood, quality };
 }
 
+/** Days computed on each side of the month, so edge days are judged whole */
+const PAD_DAYS = 2;
+
+function buildDay(
+  year: number,
+  month: number, // 0–11
+  offset: number, // days from the 1st
+  latitude: number,
+  longitude: number,
+  dayStartMs: number,
+  dayEndMs: number
+): CalendarDayInfo {
+  const civil = new Date(Date.UTC(year, month, 1 + offset));
+
+  const rise = riseSetAfter("Sun", 1, dayStartMs, latitude, longitude, 1.1);
+  const sunriseMs = rise !== undefined && rise < dayEndMs ? rise : undefined;
+  const sunsetMs = riseSetAfter("Sun", -1, sunriseMs ?? dayStartMs, latitude, longitude, 1);
+  const refMs = sunriseMs ?? dayStartMs + 12 * 3600 * 1000;
+
+  const elong = elongationAt(refMs);
+  const tithi = Math.floor(elong / 12) % 30;
+  const moonLon = siderealLongitude("Moon", refMs);
+
+  return {
+    refMs,
+    dayStartMs,
+    dayEndMs,
+    date: civil.toISOString().slice(0, 10),
+    day: civil.getUTCDate(),
+    weekday: civil.getUTCDay(),
+    tithi,
+    paksha: tithi < 15 ? "shukla" : "krishna",
+    nakshatra: nakshatraOf(moonLon),
+    moonSign: Math.floor(moonLon / 30) % 12,
+    elongation: elong,
+    sunSign: sunSignAt(refMs),
+    sunriseMs,
+    sunsetMs,
+    lunarMonth: 0, // filled in the post-pass below
+    adhika: false,
+    coveredTithis: [],
+    festivals: [],
+    isPurnima: tithi === 14,
+    isAmavasya: tithi === 29,
+    isEkadashi: tithi === 10 || tithi === 25,
+  };
+}
+
+/** Exact interval of a tithi (0–29) within the lunation starting at `newMoonMs` */
+function tithiInterval(tithi: number, newMoonMs: number): [number, number] | null {
+  const from = tithi === 0 ? newMoonMs : SearchMoonPhase(tithi * 12, new Date(newMoonMs), 32)?.date.getTime();
+  if (from === undefined) return null;
+  const to = SearchMoonPhase(((tithi + 1) * 12) % 360, new Date(from + 3600 * 1000), 3)?.date.getTime();
+  return to === undefined ? null : [from, to];
+}
+
+/** The instant at which a night-time festival rule reads the tithi */
+function observationMs(
+  rule: TimeRule,
+  days: CalendarDayInfo[],
+  i: number,
+  latitude: number,
+  longitude: number
+): number {
+  const d = days[i];
+  const set = d.sunsetMs ?? d.dayStartMs + 18 * 3600 * 1000;
+  if (rule === "moonrise") {
+    return (
+      riseSetAfter("Moon", 1, d.dayStartMs + 12 * 3600 * 1000, latitude, longitude, 1) ??
+      set + 2 * 3600 * 1000
+    );
+  }
+  const nextRise = days[i + 1]?.sunriseMs ?? d.dayEndMs + 6 * 3600 * 1000;
+  // pradosh: middle of the first fifth of the night; nishita: mid-night
+  return set + (nextRise - set) / (rule === "pradosh" ? 10 : 2);
+}
+
+/**
+ * The one day of the grid on which a tithi-at-night festival falls: the first
+ * day whose observation moment lies inside the tithi, else (the tithi slips
+ * between two such moments) the day whose moment comes closest to it.
+ */
+function observanceDay(
+  [from, to]: [number, number],
+  rule: TimeRule,
+  days: CalendarDayInfo[],
+  latitude: number,
+  longitude: number
+): number | undefined {
+  let best: number | undefined;
+  let bestGap = Infinity;
+  for (let i = 0; i < days.length; i++) {
+    const d = days[i];
+    if (d.dayStartMs < from - 2 * DAY_MS || d.dayStartMs > to + DAY_MS) continue;
+    const at = observationMs(rule, days, i, latitude, longitude);
+    if (at >= from && at < to) return i;
+    const gap = at < from ? from - at : at - to;
+    if (gap < bestGap) {
+      bestGap = gap;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** UTC ms at which the Sun enters its new sign between two instants */
+function ingressBetween(lo: number, hi: number): number {
+  const target = sunSignAt(hi);
+  while (hi - lo > 30_000) {
+    const mid = (lo + hi) / 2;
+    if (sunSignAt(mid) === target) hi = mid;
+    else lo = mid;
+  }
+  return Math.round(hi);
+}
+
+const MONTH_CACHE_SIZE = 48;
+const monthCache = new Map<string, CalendarDayInfo[]>();
+
 /**
  * Build the panchang data for every day of a Gregorian month.
- * `tzOffsetMinutes` is the viewer's local offset (from Date.getTimezoneOffset).
+ * `timeZone` is the IANA zone whose civil days are listed ("" = device zone).
  */
 export function buildMonthCalendar(
   year: number,
   month: number, // 0–11
   latitude: number,
   longitude: number,
-  tzOffsetMinutes: number
+  timeZone: string
 ): CalendarDayInfo[] {
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const out: CalendarDayInfo[] = [];
-  let prevSunSign: number | null = null;
+  const zone = zoneName(timeZone);
+  const key = `${year}-${month}|${latitude}|${longitude}|${zone}`;
+  let days = monthCache.get(key);
+  if (days) monthCache.delete(key); // re-inserted below as most recent
+  else days = computeMonth(year, month, latitude, longitude, zone);
+  monthCache.set(key, days);
+  if (monthCache.size > MONTH_CACHE_SIZE) monthCache.delete(monthCache.keys().next().value!);
+  return days.slice();
+}
 
-  for (let d = 1; d <= daysInMonth; d++) {
-    // Local midnight expressed in UTC ms
-    const dayStartMs = Date.UTC(year, month, d) + tzOffsetMinutes * 60 * 1000;
-    const noonMs = dayStartMs + 12 * 3600 * 1000;
+function computeMonth(
+  year: number,
+  month: number,
+  latitude: number,
+  longitude: number,
+  zone: string
+): CalendarDayInfo[] {
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const grid: CalendarDayInfo[] = [];
+  let midnight = civilMidnight(year, month + 1, 1, zone, -PAD_DAYS);
+  for (let off = -PAD_DAYS; off < daysInMonth + PAD_DAYS; off++) {
+    const next = civilMidnight(year, month + 1, 1, zone, off + 1);
+    grid.push(buildDay(year, month, off, latitude, longitude, midnight, next));
+    midnight = next;
+  }
 
-    const rs = sunriseSunsetOnDate(year, month + 1, d, latitude, longitude);
-    const refMs =
-      rs.sunrise !== undefined &&
-      rs.sunrise >= dayStartMs &&
-      rs.sunrise < dayStartMs + DAY_MS
-        ? rs.sunrise
-        : noonMs;
-
-    const elong = elongationAt(refMs);
-    const tithi = Math.floor(elong / 12) % 30;
-    const moonLon = siderealLongitude("Moon", refMs);
-    const sunSign = Math.floor(siderealLongitude("Sun", refMs) / 30) % 12;
-
-    const info: CalendarDayInfo = {
-      refMs,
-      dayStartMs,
-      day: d,
-      weekday: new Date(Date.UTC(year, month, d)).getUTCDay(),
-      tithi,
-      paksha: tithi < 15 ? "shukla" : "krishna",
-      nakshatra: nakshatraOf(moonLon),
-      moonSign: Math.floor(moonLon / 30) % 12,
-      elongation: elong,
-      sunSign,
-      sunriseMs:
-        rs.sunrise !== undefined &&
-        rs.sunrise >= dayStartMs &&
-        rs.sunrise < dayStartMs + DAY_MS
-          ? rs.sunrise
-          : undefined,
-      sunsetMs:
-        rs.sunset !== undefined &&
-        rs.sunset >= dayStartMs &&
-        rs.sunset < dayStartMs + DAY_MS
-          ? rs.sunset
-          : undefined,
-      lunarMonth: 0, // filled in the post-pass below
-      adhika: false,
-      coveredTithis: [],
-      festivals: [],
-      isPurnima: tithi === 14,
-      isAmavasya: tithi === 29,
-      isEkadashi: tithi === 10 || tithi === 25,
-    };
-    if (prevSunSign !== null && sunSign !== prevSunSign) {
-      info.sankrantiSign = sunSign;
+  // Sankranti: a day owns the ingress falling after the previous sunset and up
+  // to its own, so one occurring after sunset belongs to the next day.
+  const cutoff = (d: CalendarDayInfo) => d.sunsetMs ?? d.dayStartMs + 18 * 3600 * 1000;
+  let prevSign = sunSignAt(cutoff(grid[0]));
+  for (let i = 1; i < grid.length; i++) {
+    const sign = sunSignAt(cutoff(grid[i]));
+    if (sign !== prevSign) {
+      grid[i].sankrantiSign = sign;
+      grid[i].sankrantiMs = ingressBetween(cutoff(grid[i - 1]), cutoff(grid[i]));
     }
-    prevSunSign = sunSign;
-    out.push(info);
+    prevSign = sign;
   }
 
   // Special-day badges must use the tithis COVERED between this sunrise and
   // the next — a tithi that begins after sunrise and ends before the next
   // sunrise (kshaya) would otherwise never be marked (e.g. Amavasya
   // 9 Feb 2024, which never prevailed at a Delhi sunrise).
-  for (let i = 0; i < out.length; i++) {
-    const cur = out[i];
+  for (let i = 0; i < grid.length; i++) {
+    const cur = grid[i];
     const nextTithi =
-      i + 1 < out.length
-        ? out[i + 1].tithi
+      i + 1 < grid.length
+        ? grid[i + 1].tithi
         : Math.floor(elongationAt(cur.refMs + DAY_MS) / 12) % 30;
     const covered: number[] = [cur.tithi];
     let t = cur.tithi;
@@ -432,41 +541,57 @@ export function buildMonthCalendar(
   // Amanta lunar month per day, from the month running at the day's
   // sunrise — exact new-moon boundaries, Adhika months detected.
   const monthOf = lunarMonthResolver();
-  for (const d of out) {
+  const lunations = new Map<number, LunarMonthInfo>();
+  for (const d of grid) {
     const info = monthOf(d.refMs);
+    lunations.set(info.startMs, info);
     d.lunarMonth = info.index;
     d.adhika = info.adhika;
   }
 
-  // Festivals. Day festivals match the tithis covered from this sunrise;
-  // night festivals (nishita/pradosh rule) match the tithi running at the
-  // local midnight that ends this day. Each tithi is looked up in the lunar
-  // month it actually belongs to, and nothing is celebrated in an Adhika
-  // month (festivals move to the Nija month that follows).
-  for (let i = 0; i < out.length; i++) {
-    const d = out[i];
-    const nightMs = d.dayStartMs + DAY_MS;
-    const nightTithi = Math.floor(elongationAt(nightMs) / 12) % 30;
-    const nightMonth = monthOf(nightMs);
-    const nextRef = i + 1 < out.length ? out[i + 1].refMs : d.refMs + DAY_MS;
+  // Night-time festivals: exactly one day per lunation
+  const nightly = new Map<number, Set<number>>(); // grid index → festival indexes
+  const mark = (i: number, f: number) => {
+    if (!nightly.has(i)) nightly.set(i, new Set());
+    nightly.get(i)!.add(f);
+  };
+  for (const m of lunations.values()) {
+    if (m.adhika) continue;
+    FESTIVALS.forEach((f, n) => {
+      if (f.month !== m.index || !f.rule || f.rule === "nextDay") return;
+      const span = tithiInterval(f.tithi, m.startMs);
+      if (!span) return;
+      const i = observanceDay(span, f.rule, grid, latitude, longitude);
+      if (i === undefined) return;
+      mark(i, n);
+      if (FESTIVALS[n + 1]?.rule === "nextDay") mark(i + 1, n + 1);
+    });
+  }
+
+  // Sunrise festivals match the tithis covered from this sunrise. Each tithi is
+  // looked up in the lunar month it actually belongs to, and nothing is
+  // celebrated in an Adhika month (festivals move to the Nija month).
+  for (let i = 0; i < grid.length; i++) {
+    const d = grid[i];
+    const nextRef = i + 1 < grid.length ? grid[i + 1].refMs : d.refMs + DAY_MS;
     const monthFor = (t: number) => (t >= d.tithi ? monthOf(d.refMs) : monthOf(nextRef));
 
-    for (const f of FESTIVALS) {
+    FESTIVALS.forEach((f, n) => {
       let matched = false;
-      if (f.night) {
-        matched = !nightMonth.adhika && nightTithi === f.tithi && f.month === nightMonth.index;
+      if (f.rule) {
+        matched = nightly.get(i)?.has(n) ?? false;
       } else if (d.coveredTithis.includes(f.tithi)) {
         const m = monthFor(f.tithi);
         matched = !m.adhika && f.month === m.index;
+        // a festival tithi spanning two sunrises is kept on the first day only
+        if (matched && i > 0 && grid[i - 1].festivals.some((x) => x.en === f.en)) matched = false;
       }
-      // a festival tithi spanning two sunrises is kept on the first day only
-      if (matched && i > 0 && out[i - 1].festivals.some((x) => x.en === f.en)) matched = false;
       if (matched) d.festivals.push({ en: f.en, hi: f.hi });
-    }
+    });
     if (d.sankrantiSign !== undefined && SANKRANTI_FESTIVALS[d.sankrantiSign]) {
       d.festivals.push(SANKRANTI_FESTIVALS[d.sankrantiSign]);
     }
   }
 
-  return out;
+  return grid.slice(PAD_DAYS, PAD_DAYS + daysInMonth);
 }

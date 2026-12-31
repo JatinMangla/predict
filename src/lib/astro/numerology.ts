@@ -75,15 +75,15 @@ export function computeNumerology(
     ? lifePathRaw
     : undefined;
 
-  const expressionNumber = name
-    ? reduceNumber(sumLetters(name), false)
-    : undefined;
-  const soulUrgeNumber = name
-    ? reduceNumber(sumLetters(name, (c) => VOWELS.has(c)))
-    : undefined;
-  const personalityNumber = name
-    ? reduceNumber(sumLetters(name, (c) => !VOWELS.has(c)))
-    : undefined;
+  // Only Latin letters carry values: a name without any (or without a vowel)
+  // has no number, which is not the same as zero.
+  const numberOf = (filter?: (c: string) => boolean) => {
+    const sum = sumLetters(name, filter);
+    return sum > 0 ? reduceNumber(sum) : undefined;
+  };
+  const expressionNumber = numberOf();
+  const soulUrgeNumber = numberOf((c) => VOWELS.has(c));
+  const personalityNumber = numberOf((c) => !VOWELS.has(c));
 
   const personalYear = reduceNumber(d + m + now.getFullYear());
   const personalMonth = reduceNumber(personalYear + (now.getMonth() + 1));

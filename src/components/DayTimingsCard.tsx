@@ -1,124 +1,102 @@
 "use client";
 
-// Auspicious/inauspicious windows for one day: Abhijit Muhurat (best time)
-// and Rahu Kaal / Yamaganda / Gulika Kaal (times to avoid), from the exact
-// local sunrise–sunset octants.
+// One day's windows at a place: Abhijit, Rahu Kaal, Yamaganda and Gulika
+// from the sunrise–sunset octants, the choghadiya ribbon, and the horas.
+// Sections only, no card of its own: it sits inside the day panel.
 
-import type { CalendarDayInfo } from "@/lib/astro/hinduCalendar";
-import { dayTimings } from "@/lib/astro/hinduCalendar";
+import { DayRibbon } from "@/components/DayRibbon";
+import { dayTimings, type CalendarDayInfo } from "@/lib/astro/hinduCalendar";
+import { horas, slotAt } from "@/lib/astro/advanced";
 import { useI18n } from "@/lib/i18n";
 import { fmtTime, planetName } from "@/lib/format";
-import { choghadiya, horas, CHOGHADIYA, slotAt } from "@/lib/astro/advanced";
 
-export function DayTimingsCard({ day }: { day: CalendarDayInfo }) {
-  const { t, lang } = useI18n();
+export function DayTimingsCard({
+  day,
+  nextSunrise,
+  now,
+  timezone,
+}: {
+  day: CalendarDayInfo;
+  /** the following day's real sunrise */
+  nextSunrise: number;
+  now: number;
+  timezone: string;
+}) {
+  const { lang } = useI18n();
+  const L = (en: string, hi: string) => (lang === "hi" ? hi : en);
   const tm = dayTimings(day);
-  if (!tm.rahuKaal) return null;
+  if (!tm.rahuKaal || day.sunriseMs === undefined || day.sunsetMs === undefined) {
+    return (
+      <p className="text-sm text-(--color-ink-soft)">
+        {L(
+          "The Sun does not rise and set on this day here, so there are no day timings.",
+          "इस दिन यहाँ सूर्योदय-सूर्यास्त नहीं होता, इसलिए दिन के मुहूर्त नहीं हैं।"
+        )}
+      </p>
+    );
+  }
 
   const span = (w?: [number, number] | null) =>
-    w ? `${fmtTime(w[0], lang)} – ${fmtTime(w[1], lang)}` : "—";
-
-  const rows: { label: string; value: string; good: boolean | null }[] = [
+    w ? `${fmtTime(w[0], lang, timezone)} – ${fmtTime(w[1], lang, timezone)}` : "—";
+  const rows = [
     {
-      label: t("abhijitM"),
-      value: tm.abhijit === null ? t("abhijitSkipped") : span(tm.abhijit),
-      good: tm.abhijit === null ? null : true,
+      label: L("Abhijit (good)", "अभिजित (शुभ)"),
+      value: tm.abhijit === null ? L("Not used on Wednesday", "बुधवार को मान्य नहीं") : span(tm.abhijit),
+      cls: "text-(--color-good)",
     },
-    { label: t("rahuKaal"), value: span(tm.rahuKaal), good: false },
-    { label: t("yamaganda"), value: span(tm.yamaganda), good: false },
-    { label: t("gulikaKaal"), value: span(tm.gulika), good: false },
+    { label: L("Rahu Kaal (avoid)", "राहु काल (वर्जित)"), value: span(tm.rahuKaal), cls: "text-(--color-caution)" },
+    { label: L("Yamaganda (avoid)", "यमगंड (वर्जित)"), value: span(tm.yamaganda), cls: "text-(--color-caution)" },
+    { label: L("Gulika (avoid)", "गुलिक (वर्जित)"), value: span(tm.gulika), cls: "text-(--color-caution)" },
   ];
+  const hora = horas(day.sunriseMs, day.sunsetMs, nextSunrise, day.weekday);
+  const current = slotAt(hora, now);
 
   return (
-    <div className="card p-4">
-      <h4 className="mb-2 text-sm font-medium text-(--color-gold-soft)">
-        ⏰ {t("timingsLabel")}
-      </h4>
-      <div className="space-y-1.5 text-sm">
-        {rows.map((r) => (
-          <div key={r.label} className="flex items-center justify-between gap-2">
-            <span
-              className={
-                r.good === true
-                  ? "text-emerald-300"
-                  : r.good === false
-                    ? "text-red-300"
-                    : "text-(--color-ink-soft)"
-              }
-            >
-              {r.good === true ? "✓ " : r.good === false ? "✕ " : ""}
-              {r.label}
-            </span>
-            <span className="tabular-nums">{r.value}</span>
-          </div>
-        ))}
-      </div>
-      {day.sunriseMs !== undefined && day.sunsetMs !== undefined && (
-        <p className="mt-2 text-xs text-(--color-ink-soft)">
-          🌅 {fmtTime(day.sunriseMs, lang)} · 🌇 {fmtTime(day.sunsetMs, lang)}
-        </p>
-      )}
-      {day.sunriseMs !== undefined && day.sunsetMs !== undefined && (
-        <SlotTables rise={day.sunriseMs} set={day.sunsetMs} weekday={day.weekday} />
-      )}
-    </div>
-  );
-}
+    <>
+      <section>
+        <h3 className="mb-2 text-base font-semibold text-(--color-gold-soft)">{L("Timings", "मुहूर्त")}</h3>
+        <dl className="space-y-1 text-sm">
+          {rows.map((r) => (
+            <div key={r.label} className="flex flex-wrap justify-between gap-x-3">
+              <dt className={r.cls}>{r.label}</dt>
+              <dd className="tabular-nums">{r.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
-/** Choghadiya and hora for the day; the running slot is highlighted */
-function SlotTables({ rise, set, weekday }: { rise: number; set: number; weekday: number }) {
-  const { lang } = useI18n();
-  // next sunrise differs from this one by at most a couple of minutes
-  const next = rise + 86400 * 1000;
-  const chog = choghadiya(rise, set, next, weekday);
-  const hora = horas(rise, set, next, weekday);
-  const now = Date.now();
-  const curC = slotAt(chog, now);
-  const curH = slotAt(hora, now);
-  const L = (en: string, hi: string) => (lang === "hi" ? hi : en);
-  const tone = (q: string) =>
-    q === "good" ? "text-emerald-300" : q === "bad" ? "text-red-300" : "text-(--color-ink-soft)";
+      <section>
+        <h3 className="mb-2 text-base font-semibold text-(--color-gold-soft)">{L("Choghadiya", "चौघड़िया")}</h3>
+        <DayRibbon
+          day={{ sunrise: day.sunriseMs, sunset: day.sunsetMs, nextSunrise, weekday: day.weekday }}
+          now={now}
+          timezone={timezone}
+          showWindows={false}
+        />
+      </section>
 
-  return (
-    <div className="mt-3 space-y-2 text-xs">
-      <details open={Boolean(curC)}>
-        <summary className="cursor-pointer text-(--color-gold-soft)">
-          {L("Choghadiya", "चौघड़िया")}
-          {curC && (
-            <span className={`ml-2 ${tone(CHOGHADIYA[curC.lord].quality)}`}>
-              · {L("now", "अभी")}: {lang === "hi" ? CHOGHADIYA[curC.lord].hi : CHOGHADIYA[curC.lord].en}
+      <details>
+        <summary className="flex min-h-11 items-center gap-2 text-sm font-semibold text-(--color-gold-soft)">
+          {L("Hora (planetary hours)", "होरा")}
+          {current && (
+            <span className="font-normal text-(--color-ink-soft)">
+              {L("now", "अभी")}: {planetName(current.lord, lang)}
             </span>
           )}
         </summary>
-        <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
-          {chog.map((c) => {
-            const info = CHOGHADIYA[c.lord];
-            return (
-              <p key={c.start} className={`flex justify-between ${c === curC ? "accent-bg rounded px-1" : ""}`}>
-                <span className={tone(info.quality)}>
-                  {c.night ? "☾ " : "☀ "}
-                  {lang === "hi" ? info.hi : info.en}
-                </span>
-                <span className="tabular-nums text-(--color-ink-soft)">{fmtTime(c.start, lang)}</span>
-              </p>
-            );
-          })}
-        </div>
-      </details>
-      <details>
-        <summary className="cursor-pointer text-(--color-gold-soft)">
-          {L("Hora (planetary hours)", "होरा")}
-          {curH && <span className="ml-2 text-(--color-ink-soft)">· {L("now", "अभी")}: {planetName(curH.lord, lang)}</span>}
-        </summary>
-        <div className="mt-1 grid grid-cols-3 gap-x-3 gap-y-0.5">
+        <ol className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm">
           {hora.map((h) => (
-            <p key={h.start} className={`flex justify-between ${h === curH ? "accent-bg rounded px-1" : ""}`}>
+            <li
+              key={h.start}
+              aria-current={h === current ? "time" : undefined}
+              className={`flex justify-between gap-2 rounded px-1 ${h === current ? "accent-bg font-semibold" : ""}`}
+            >
               <span>{planetName(h.lord, lang)}</span>
-              <span className="tabular-nums text-(--color-ink-soft)">{fmtTime(h.start, lang)}</span>
-            </p>
+              <span className="tabular-nums text-(--color-ink-soft)">{fmtTime(h.start, lang, timezone)}</span>
+            </li>
           ))}
-        </div>
+        </ol>
       </details>
-    </div>
+    </>
   );
 }

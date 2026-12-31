@@ -11,7 +11,7 @@ import {
 } from "./favourableWindows";
 
 const NOW = Date.UTC(2026, 6, 15);
-const TZ = -330; // IST
+const TZ = "Asia/Kolkata";
 
 const kundliA = computeKundli({
   name: "A",
@@ -40,7 +40,7 @@ describe("day range boundaries", () => {
 
   it("a single-day scan returns exactly that date, never the day before", () => {
     const from = localMidnight(2026, 8, 20);
-    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 1, TZ);
+    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 1, "");
     expect(w.length).toBe(1);
     const got = new Date(w[0].dayStartMs + 43200000);
     expect(got.getFullYear()).toBe(2026);
@@ -50,7 +50,7 @@ describe("day range boundaries", () => {
 
   it("a week scan starts on the anchor day and spans exactly seven days", () => {
     const from = localMidnight(2026, 8, 17); // a Monday
-    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 7, TZ);
+    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 7, "");
     expect(w.length).toBe(7);
     expect(new Date(w[0].dayStartMs + 43200000).getDate()).toBe(17);
     expect(new Date(w[6].dayStartMs + 43200000).getDate()).toBe(23);
@@ -58,7 +58,7 @@ describe("day range boundaries", () => {
 
   it("works across a month boundary", () => {
     const from = localMidnight(2026, 8, 30);
-    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 4, TZ);
+    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 4, "");
     expect(w.length).toBe(4);
     expect(new Date(w[0].dayStartMs + 43200000).getDate()).toBe(30);
     expect(new Date(w[3].dayStartMs + 43200000).getMonth() + 1).toBe(9);
@@ -66,7 +66,7 @@ describe("day range boundaries", () => {
 
   it("a mid-day start still includes today", () => {
     const from = localMidnight(2026, 8, 20) + 14 * 3600 * 1000; // 2 pm
-    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 3, TZ);
+    const w = personalDayWindows(kundliA, [10], ["Saturn"], from, 3, "");
     expect(new Date(w[0].dayStartMs + 43200000).getDate()).toBe(20);
   });
 });

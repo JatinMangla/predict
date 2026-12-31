@@ -9,7 +9,9 @@ import {
   dashaWindows,
   gocharaWindows,
   runPrecisionFunnel,
+  muhurtaPicks,
 } from "./precisionTiming";
+import { siderealLongitude } from "./ephemeris";
 
 const CHART = computeKundli({
   name: "T",
@@ -22,7 +24,7 @@ const CHART = computeKundli({
 });
 
 const NOW = Date.UTC(2026, 7, 1);
-const TZ = -330;
+const TZ = "Asia/Kolkata";
 const CAREER_HOUSES = [10, 6, 2];
 const CAREER_KARAKAS = ["Saturn", "Sun", "Mercury"] as const;
 
@@ -171,5 +173,49 @@ describe("scoped funnel (daily / weekly / monthly / yearly)", () => {
         expect(w.startMs).toBeLessThanOrEqual(NOW + days * 86400000 + 86400000);
       }
     }
+  });
+});
+
+describe("gochara windows", () => {
+  const from = Date.UTC(2026, 7, 1);
+  const to = from + 30 * 86400000;
+  const all = [...Array(12)].map((_, i) => i + 1);
+  const planets = ["Moon", "Mercury", "Venus", "Sun", "Mars", "Jupiter", "Saturn"] as const;
+  const g = gocharaWindows(CHART, all, from, to, [...planets], 6 * 3600 * 1000);
+
+  it("does not let fast movers crowd out Saturn", () => {
+    expect(g.length).toBeGreaterThan(6);
+    const slow = gocharaWindows(CHART, all, from, to, ["Saturn"], 6 * 3600 * 1000);
+    expect(g.filter((w) => w.planet === "Saturn")).toEqual(slow);
+  });
+
+  it("closes and reopens a window at a sign change", () => {
+    for (const w of g) {
+      const sign = (t: number) => Math.floor(siderealLongitude(w.planet, t) / 30);
+      expect(sign(w.endMs - 6 * 3600 * 1000)).toBe(sign(w.startMs));
+    }
+    expect(g.filter((w) => w.planet === "Moon").length).toBeGreaterThan(1);
+  });
+});
+
+describe("muhurta", () => {
+  it("offers no day at all rather than an unfavourable one", () => {
+    let empty = 0;
+    for (let i = 0; i < 40; i++) {
+      const from = NOW + i * 86400000;
+      const picks = muhurtaPicks(CHART, CAREER_HOUSES, [...CAREER_KARAKAS], from, 1, TZ);
+      if (!picks.length) empty++;
+      for (const p of picks) expect(["excellent", "good"]).toContain(p.rating);
+    }
+    expect(empty).toBeGreaterThan(0);
+  });
+
+  it("says why when step 5 is empty", () => {
+    for (let i = 0; i < 40; i++) {
+      const f = runPrecisionFunnel(CHART, CAREER_HOUSES, [...CAREER_KARAKAS], { kind: "monthly", fromMs: NOW + i * 86400000, days: 1 }, TZ);
+      if (f.step5.length) expect(f.step5Reason).toBeUndefined();
+      else return expect(f.step5Reason?.en).toContain("No day");
+    }
+    throw new Error("no unfavourable day found");
   });
 });

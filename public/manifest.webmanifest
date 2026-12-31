@@ -1,17 +1,27 @@
 {
+  "id": "/",
   "name": "Kundli Predict",
   "short_name": "Kundli",
   "description": "Offline-first Vedic astrology: kundli, dashas, predictions, transits and numerology.",
+  "lang": "en",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0d1021",
-  "theme_color": "#0d1021",
+  "background_color": "#0a1719",
+  "theme_color": "#0a1719",
+  "categories": ["lifestyle"],
   "icons": [
     {
       "src": "/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }

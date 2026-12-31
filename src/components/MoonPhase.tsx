@@ -39,15 +39,15 @@ export function MoonPhase({
     >
       {title && <title>{title}</title>}
       {/* dark disk */}
-      <circle r={r} fill="#151a33" stroke="#3a4270" strokeWidth="0.8" />
+      <circle r={r} fill="var(--moon-dark)" stroke="var(--moon-rim)" strokeWidth="0.8" />
       {/* lit portion */}
-      {litPath && <path d={litPath} fill="#f0d89a" />}
+      {litPath && <path d={litPath} fill="var(--moon-lit)" />}
       {/* soft crater hints on the lit side for a fuller moon */}
       {ph > 150 && (
         <>
-          <circle cx={-r * 0.3} cy={-r * 0.2} r={r * 0.14} fill="#e2c67e" />
-          <circle cx={r * 0.25} cy={r * 0.3} r={r * 0.1} fill="#e2c67e" />
-          <circle cx={r * 0.1} cy={-r * 0.35} r={r * 0.08} fill="#e2c67e" />
+          <circle cx={-r * 0.3} cy={-r * 0.2} r={r * 0.14} fill="var(--moon-mare)" />
+          <circle cx={r * 0.25} cy={r * 0.3} r={r * 0.1} fill="var(--moon-mare)" />
+          <circle cx={r * 0.1} cy={-r * 0.35} r={r * 0.08} fill="var(--moon-mare)" />
         </>
       )}
     </svg>

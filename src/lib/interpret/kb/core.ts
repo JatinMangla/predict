@@ -38,20 +38,6 @@ export const PLANET_NATURE: Record<PlanetId, Bi> = {
   Ketu: { en: "detachment, spirituality, past-life mastery and sudden separation", hi: "वैराग्य, आध्यात्म, पूर्वजन्म की सिद्धि और आकस्मिक वियोग" },
 };
 
-/** Karaka (significator) roles used by the Q&A engine */
-export const KARAKAS: Record<string, PlanetId[]> = {
-  career: ["Saturn", "Sun", "Mercury"],
-  marriage: ["Venus", "Jupiter"],
-  wealth: ["Jupiter", "Venus"],
-  health: ["Sun", "Moon"],
-  education: ["Mercury", "Jupiter"],
-  children: ["Jupiter"],
-  travel: ["Rahu", "Moon"],
-  property: ["Mars", "Moon"],
-  spirituality: ["Ketu", "Jupiter"],
-  litigation: ["Mars", "Saturn"],
-};
-
 /** Dignity → tone modifier for generated readings */
 export const DIGNITY_TONE: Record<string, Bi> = {
   exalted: {

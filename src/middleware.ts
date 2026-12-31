@@ -4,6 +4,6 @@ export { auth as middleware } from "@/auth";
 // and PWA files. Unauthenticated requests are redirected to /login.
 export const config = {
   matcher: [
-    "/((?!login|api/auth|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icons/).*)",
+    "/((?!login|api/auth|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|icons/).*)",
   ],
 };

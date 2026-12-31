@@ -39,7 +39,7 @@ export function NumerologyPlus({
     const name = checkName(profile.name, driver, conductor);
     return {
       name,
-      compound: compoundMeaningFor(name.compound),
+      compound: name ? compoundMeaningFor(name.compound) : undefined,
       grid: loShu(dateISO, driver, conductor),
       kua: kuaNumber(dateISO, profile.gender),
       cycles: pinnacles(dateISO, conductor),
@@ -52,30 +52,39 @@ export function NumerologyPlus({
   const relLabel = (r: string) =>
     r === "friendly" ? L("friendly", "मित्र") : r === "hostile" ? L("clashing", "शत्रु") : L("neutral", "सम");
   const verdictColor =
-    data.name.verdict === "supportive" ? "text-emerald-300" : data.name.verdict === "conflicting" ? "text-red-300" : "text-amber-300";
+    data.name?.verdict === "supportive" ? "text-emerald-300" : data.name?.verdict === "conflicting" ? "text-red-300" : "text-amber-300";
 
   return (
     <div className="space-y-5">
       {/* Quick row */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: L("Chaldean name no.", "कैल्डियन नामांक"), value: `${data.name.compound}/${data.name.nameNumber}` },
+          { label: L("Chaldean name no.", "कैल्डियन नामांक"), value: data.name ? `${data.name.compound}/${data.name.nameNumber}` : "—" },
           { label: L("Personal day (today)", "व्यक्तिगत दिन (आज)"), value: String(data.today) },
           { label: L("Maturity number", "परिपक्वता अंक"), value: data.maturity !== undefined ? String(data.maturity) : "—" },
           { label: L("Kua number", "कुआ अंक"), value: String(data.kua.kua) },
         ].map((x) => (
-          <div key={x.label} className="card p-4 text-center">
-            <p className="text-2xl font-bold accent-text">{x.value}</p>
-            <p className="mt-1 text-xs text-(--color-ink-soft)">{x.label}</p>
+          <div key={x.label} className="card p-4">
+            <p className="font-display text-3xl leading-none accent-text">{x.value}</p>
+            <p className="mt-2 text-sm text-(--color-ink-soft)">{x.label}</p>
           </div>
         ))}
       </div>
 
       {/* Name number */}
       <div className="card p-5">
-        <h3 className="mb-2 text-sm font-medium text-(--color-gold-soft)">
+        <h3 className="mb-2 text-base font-semibold">
           {L("Name number (Chaldean / Cheiro)", "नामांक (कैल्डियन / कीरो)")} — “{profile.name}”
         </h3>
+        {!data.name ? (
+          <p className="max-w-prose text-sm">
+            {L(
+              "The Chaldean system numbers Latin letters. Add the name's English spelling in Edit to see its number.",
+              "कैल्डियन पद्धति रोमन अक्षरों के अंक जोड़ती है। नामांक देखने के लिए संपादन में नाम की अंग्रेज़ी वर्तनी जोड़ें।"
+            )}
+          </p>
+        ) : (
+          <>
         <p className="text-sm">
           {L("Compound", "संयुक्त अंक")} <b>{data.name.compound}</b> → {L("name number", "नामांक")} <b>{data.name.nameNumber}</b>
           {data.compound && (
@@ -108,12 +117,14 @@ export function NumerologyPlus({
             {L(" — and avoid caution compounds (11, 12, 16, 18, 22, 26, 28, 29, 43).", " — और सावधानी वाले संयुक्त अंक (11, 12, 16, 18, 22, 26, 28, 29, 43) से बचें।")}
           </p>
         )}
+          </>
+        )}
       </div>
 
       {/* Lo Shu grid */}
       <div className="grid gap-5 md:grid-cols-2">
         <div className="card p-5">
-          <h3 className="mb-3 text-sm font-medium text-(--color-gold-soft)">
+          <h3 className="mb-3 text-base font-semibold">
             {L("Lo Shu grid", "लो शू ग्रिड")}
           </h3>
           <div className="mx-auto grid w-56 grid-cols-3 gap-1">
@@ -139,7 +150,7 @@ export function NumerologyPlus({
         <div className="card space-y-2 p-5 text-sm">
           {data.grid.completePlanes.length > 0 && (
             <div>
-              <p className="text-xs uppercase tracking-wider text-emerald-300">{L("Complete planes", "पूर्ण तल")}</p>
+              <p className="text-sm font-semibold text-emerald-300">{L("Complete planes", "पूर्ण तल")}</p>
               {LO_SHU_PLANES.filter((p) => data.grid.completePlanes.includes(p.key)).map((p) => (
                 <p key={p.key}>✓ {pick(p.name)} ({p.numbers.join("-")}) — {pick(p.meaning)}</p>
               ))}
@@ -147,14 +158,14 @@ export function NumerologyPlus({
           )}
           {data.grid.emptyPlanes.length > 0 && (
             <div>
-              <p className="text-xs uppercase tracking-wider text-orange-300">{L("Empty planes", "रिक्त तल")}</p>
+              <p className="text-sm font-semibold text-orange-300">{L("Empty planes", "रिक्त तल")}</p>
               {LO_SHU_PLANES.filter((p) => data.grid.emptyPlanes.includes(p.key)).map((p) => (
                 <p key={p.key}>○ {pick(p.name)} ({p.numbers.join("-")}) — {pick(p.meaning)}</p>
               ))}
             </div>
           )}
           <div>
-            <p className="text-xs uppercase tracking-wider text-(--color-ink-soft)">{L("Missing numbers", "अनुपस्थित अंक")}</p>
+            <p className="text-sm font-semibold text-(--color-ink-soft)">{L("Missing numbers", "अनुपस्थित अंक")}</p>
             {data.grid.missing.length === 0 ? (
               <p>{L("None — every number is present.", "कोई नहीं — सभी अंक उपस्थित।")}</p>
             ) : (
@@ -170,7 +181,7 @@ export function NumerologyPlus({
 
       {/* Pinnacles & challenges */}
       <div className="card overflow-x-auto p-5">
-        <h3 className="mb-3 text-sm font-medium text-(--color-gold-soft)">
+        <h3 className="mb-3 text-base font-semibold">
           {L("Life cycles — pinnacles & challenges", "जीवन चक्र — शिखर व चुनौतियाँ")}
         </h3>
         <table className="w-full text-sm">
@@ -201,14 +212,14 @@ export function NumerologyPlus({
       {/* Kua & gem */}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="card p-4 text-sm">
-          <p className="text-xs uppercase tracking-wider text-(--color-ink-soft)">{L("Kua (Eight Mansions)", "कुआ (अष्ट भवन)")}</p>
+          <p className="text-sm font-semibold text-(--color-ink-soft)">{L("Kua (Eight Mansions)", "कुआ (अष्ट भवन)")}</p>
           <p className="mt-1">
             {L("Kua", "कुआ")} <b>{data.kua.kua}</b> · {data.kua.group === "East" ? L("East group", "पूर्व समूह") : L("West group", "पश्चिम समूह")}
             {data.kua.bestDirection && <> · {L("best direction", "श्रेष्ठ दिशा")}: <b>{pick(data.kua.bestDirection)}</b></>}
           </p>
         </div>
         <div className="card p-4 text-sm">
-          <p className="text-xs uppercase tracking-wider text-(--color-ink-soft)">{L("Birthday-number gem (traditional)", "मूलांक रत्न (पारंपरिक)")}</p>
+          <p className="text-sm font-semibold text-(--color-ink-soft)">{L("Birthday-number gem (traditional)", "मूलांक रत्न (पारंपरिक)")}</p>
           <p className="mt-1">
             <b>{pick(NUMBER_GEMS[driver])}</b>
           </p>

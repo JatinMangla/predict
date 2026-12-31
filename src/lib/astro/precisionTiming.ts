@@ -13,7 +13,7 @@ import type { Kundli, PlanetId } from "./types";
 import { SIGN_LORDS, ASPECTS } from "./constants";
 import { ascendantSidereal } from "./ephemeris";
 import { siderealLongitude } from "./ephemeris";
-import { birthToUtcMs } from "./kundli";
+import { addCivilDays, zoneName } from "./civil";
 import { vargaSign } from "./vargas";
 import { activeDashas } from "./dasha";
 import { strengthScore } from "./strength";
@@ -389,10 +389,8 @@ export function gocharaWindows(
       const bindus = binduFor(kundli, planet, sign);
       const usable = sup.ok && (bindus === null || bindus >= 4);
 
-      if (usable && openFrom === null) {
-        openFrom = t;
-        openInfo = { house: sup.house, sign };
-      } else if (!usable && openFrom !== null && openInfo) {
+      // a window describes one sign: close it at a sign change and reopen
+      if (openFrom !== null && openInfo && (!usable || sign !== openInfo.sign)) {
         const j = judgeTransit(kundli, planet, openInfo.sign);
         out.push({
           startMs: openFrom,
@@ -405,6 +403,10 @@ export function gocharaWindows(
         });
         openFrom = null;
         openInfo = null;
+      }
+      if (usable && openFrom === null) {
+        openFrom = t;
+        openInfo = { house: sup.house, sign };
       }
     }
     if (openFrom !== null && openInfo) {
@@ -420,7 +422,8 @@ export function gocharaWindows(
       });
     }
   }
-  return out.sort((a, b) => a.startMs - b.startMs).slice(0, 6);
+  // no cap: fast movers would crowd out the slow planets that matter most
+  return out.sort((a, b) => a.startMs - b.startMs);
 }
 
 // ── Step 5: muhurta ─────────────────────────────────────────────────
@@ -431,7 +434,7 @@ export function muhurtaPicks(
   karakas: PlanetId[],
   fromMs: number,
   days: number,
-  tzOffsetMinutes: number,
+  timeZone: string,
   count = 5,
   where?: { latitude: number; longitude: number }
 ): FavourableWindow[] {
@@ -443,11 +446,11 @@ export function muhurtaPicks(
     karakas,
     fromMs,
     Math.min(days, 366),
-    tzOffsetMinutes,
+    timeZone,
     where
   );
-  const best = bestDays(scan, count);
-  return best.length ? best : scan.sort((a, b) => b.score - a.score).slice(0, count);
+  // only favourable days are a muhurta; none is a valid answer
+  return bestDays(scan, count);
 }
 
 // ── Whole funnel ────────────────────────────────────────────────────
@@ -468,6 +471,8 @@ export interface PrecisionFunnel {
   step3: DashaWindow[];
   step4: GocharaWindow[];
   step5: FavourableWindow[];
+  /** set when step 5 has no favourable day to offer */
+  step5Reason?: { en: string; hi: string };
 }
 
 /** Which grahas to watch, and how finely, for each scope */
@@ -493,11 +498,12 @@ export function runPrecisionFunnel(
   houses: number[],
   karakas: PlanetId[],
   scope: TimeScope,
-  tzOffsetMinutes: number,
+  /** IANA zone of the scanned days ("" = device zone) */
+  timeZone: string,
   where?: { latitude: number; longitude: number }
 ): PrecisionFunnel {
   const fromMs = scope.fromMs;
-  const toMs = fromMs + scope.days * DAY_MS;
+  const toMs = addCivilDays(fromMs, scope.days, zoneName(timeZone));
 
   const step1 = birthTimeConfidence(kundli);
   const step2 = natalPromise(kundli, houses, karakas);
@@ -522,13 +528,18 @@ export function runPrecisionFunnel(
   const picks = scope.kind === "daily" ? 1 : scope.kind === "weekly" ? 7 : scope.kind === "monthly" ? 6 : 10;
   const step5 =
     scope.kind === "daily" || scope.kind === "weekly"
-      ? personalDayWindows(kundli, houses, karakas, fromMs, scope.days, tzOffsetMinutes, where).slice(
+      ? personalDayWindows(kundli, houses, karakas, fromMs, scope.days, timeZone, where).slice(
           0,
           scope.days
         )
-      : muhurtaPicks(kundli, houses, karakas, fromMs, scope.days, tzOffsetMinutes, picks, where);
+      : muhurtaPicks(kundli, houses, karakas, fromMs, scope.days, timeZone, picks, where);
 
-  return { scope, step1, step2, step3, step4, step5 };
+  const step5Reason = step5.length
+    ? undefined
+    : {
+        en: "No day in this period rates favourable for this chart, so no muhurta is suggested. Try a longer or later period.",
+        hi: "इस अवधि में इस कुंडली के लिए कोई भी दिन अनुकूल नहीं है, इसलिए कोई मुहूर्त नहीं दिया गया। लंबी या आगे की अवधि देखें।",
+      };
+
+  return { scope, step1, step2, step3, step4, step5, step5Reason };
 }
-
-export { birthToUtcMs };

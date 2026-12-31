@@ -62,10 +62,12 @@ export function fmtDate(ms: number, lang: Lang, opts?: Intl.DateTimeFormatOption
   });
 }
 
-export function fmtTime(ms: number, lang: Lang): string {
+/** Clock time; pass the place's IANA zone for anything tied to a location */
+export function fmtTime(ms: number, lang: Lang, timeZone?: string): string {
   return new Date(ms).toLocaleTimeString(lang === "hi" ? "hi-IN" : "en-IN", {
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: timeZone || undefined,
   });
 }
 

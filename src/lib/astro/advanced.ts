@@ -124,64 +124,119 @@ const PHASE_OF_HOUSE: Record<number, ShaniPhase> = {
   8: "ashtama",
 };
 
-function saturnSign(ms: number): number {
-  return Math.floor(siderealLongitude("Saturn", ms) / 30) % 12;
+const saturnLon = (ms: number) => siderealLongitude("Saturn", ms);
+const signOfLon = (lon: number) => Math.floor(lon / 30) % 12;
+
+/** above Saturn's greatest geocentric speed (~0.13°/day) */
+const SATURN_MAX_DEG_PER_DAY = 0.14;
+const HOUR_MS = 3600 * 1000;
+
+interface Ingress {
+  ms: number;
+  sign: number;
 }
 
 /**
+ * Sign changes between two samples. Saturn cannot have crossed a boundary and
+ * come back if the two ends together are farther from one than it can travel,
+ * so only intervals that might hide a crossing (retrograde re-entries
+ * included) are split, down to one hour.
+ */
+function findIngresses(a: number, lonA: number, b: number, lonB: number, out: Ingress[]): void {
+  const signA = signOfLon(lonA);
+  const signB = signOfLon(lonB);
+  if (signA === signB) {
+    const gap = (lon: number) => Math.min(lon % 30, 30 - (lon % 30));
+    if (gap(lonA) + gap(lonB) > (SATURN_MAX_DEG_PER_DAY * (b - a)) / DAY_MS) return;
+  }
+  if (b - a <= HOUR_MS) {
+    if (signA !== signB) out.push({ ms: b, sign: signB });
+    return;
+  }
+  const mid = (a + b) / 2;
+  const lonMid = saturnLon(mid);
+  findIngresses(a, lonA, mid, lonMid, out);
+  findIngresses(mid, lonMid, b, lonB, out);
+}
+
+// Saturn's ingresses do not depend on the chart, so they are computed once per
+// fixed block of time and reused by every timeline.
+const BLOCK_MS = 10 * YEAR_MS;
+const SAMPLE_MS = 64 * DAY_MS;
+const ingressBlocks = new Map<number, { startSign: number; ingresses: Ingress[] }>();
+
+function ingressBlock(n: number) {
+  let block = ingressBlocks.get(n);
+  if (!block) {
+    const from = n * BLOCK_MS;
+    const to = from + BLOCK_MS;
+    const ingresses: Ingress[] = [];
+    let t = from;
+    let lon = saturnLon(t);
+    const startSign = signOfLon(lon);
+    while (t < to) {
+      const next = Math.min(t + SAMPLE_MS, to);
+      const nextLon = saturnLon(next);
+      findIngresses(t, lon, next, nextLon, ingresses);
+      t = next;
+      lon = nextLon;
+    }
+    block = { startSign, ingresses };
+    ingressBlocks.set(n, block);
+  }
+  return block;
+}
+
+/** longer than any Sade Sati, retrograde re-entries included */
+const LOOK_AROUND_MS = 10 * YEAR_MS;
+
+/**
  * Every Sade Sati cycle (Saturn in the 12th, 1st and 2nd from the natal
- * Moon) and every Dhaiya (4th = Kantaka, 8th = Ashtama Shani) between the
- * two instants, with ingress dates bisected to the hour. Retrograde
- * re-entries show up as separate spans inside the same cycle.
+ * Moon) and every Dhaiya (4th = Kantaka, 8th = Ashtama Shani) that touches
+ * the range, with ingress dates found to the hour. A period already running
+ * at `fromMs` (or still running at `toMs`) keeps its real start and end.
+ * Retrograde re-entries show up as separate spans inside the same cycle.
  */
 export function shaniTimeline(
   natalMoonSign: number,
   fromMs: number,
   toMs: number
 ): { sadeSati: SadeSatiCycle[]; dhaiya: ShaniSpan[] } {
-  const spans: ShaniSpan[] = [];
-  const step = 5 * DAY_MS;
-  const houseAt = (ms: number) => ((saturnSign(ms) - natalMoonSign + 12) % 12) + 1;
-  const boundary = (lo: number, hi: number) => {
-    const target = saturnSign(hi);
-    while (hi - lo > 3600 * 1000) {
-      const mid = (lo + hi) / 2;
-      if (saturnSign(mid) === target) hi = mid;
-      else lo = mid;
-    }
-    return hi;
-  };
+  const first = Math.floor((fromMs - LOOK_AROUND_MS) / BLOCK_MS);
+  const last = Math.floor((toMs + LOOK_AROUND_MS) / BLOCK_MS);
 
-  let t = fromMs;
-  let h = houseAt(t);
-  let spanStart = t;
-  while (t < toMs) {
-    const next = Math.min(t + step, toMs);
-    const hn = houseAt(next);
-    if (hn !== h || next >= toMs) {
-      const edge = hn !== h ? boundary(t, next) : next;
-      if (PHASE_OF_HOUSE[h]) spans.push({ phase: PHASE_OF_HOUSE[h], start: spanStart, end: edge });
-      spanStart = edge;
-      h = hn;
+  const spans: ShaniSpan[] = [];
+  let spanStart = first * BLOCK_MS;
+  let sign = ingressBlock(first).startSign;
+  const close = (end: number) => {
+    const phase = PHASE_OF_HOUSE[((sign - natalMoonSign + 12) % 12) + 1];
+    if (phase) spans.push({ phase, start: spanStart, end });
+  };
+  for (let n = first; n <= last; n++) {
+    for (const i of ingressBlock(n).ingresses) {
+      close(i.ms);
+      spanStart = i.ms;
+      sign = i.sign;
     }
-    t = next;
   }
+  close((last + 1) * BLOCK_MS);
 
   const sade = spans.filter((s) => s.phase === "rising" || s.phase === "peak" || s.phase === "setting");
   const cycles: SadeSatiCycle[] = [];
   for (const s of sade) {
-    const last = cycles[cycles.length - 1];
+    const prev = cycles[cycles.length - 1];
     // spans less than ~3 years apart belong to the same 7½-year cycle
-    if (last && s.start - last.end < 3 * YEAR_MS) {
-      last.end = s.end;
-      last.spans.push(s);
+    if (prev && s.start - prev.end < 3 * YEAR_MS) {
+      prev.end = s.end;
+      prev.spans.push(s);
     } else {
       cycles.push({ start: s.start, end: s.end, spans: [s] });
     }
   }
+  const inRange = (p: { start: number; end: number }) => p.end > fromMs && p.start < toMs;
   return {
-    sadeSati: cycles,
-    dhaiya: spans.filter((s) => s.phase === "kantaka" || s.phase === "ashtama"),
+    sadeSati: cycles.filter(inRange),
+    dhaiya: spans.filter((s) => (s.phase === "kantaka" || s.phase === "ashtama") && inRange(s)),
   };
 }
 

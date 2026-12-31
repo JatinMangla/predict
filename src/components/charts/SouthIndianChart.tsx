@@ -3,59 +3,45 @@
 // South Indian chart: fixed 4×4 grid of signs; the lagna cell is marked
 // with a diagonal stroke. Planets render inside their sign cells.
 
+import { memo } from "react";
 import type { VargaChart } from "@/lib/astro/types";
-import { planetAbbr, signName } from "@/lib/format";
+import { planetAbbr, planetName, signName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { ChartFrame, chartLabel, type ChartProps } from "./ChartFrame";
 
 /** Grid cells (col,row) for signs 0–11 (Aries..Pisces), classic layout */
 const SIGN_CELL: [number, number][] = [
-  [1, 0], // Aries
-  [2, 0], // Taurus
-  [3, 0], // Gemini
-  [3, 1], // Cancer
-  [3, 2], // Leo
-  [3, 3], // Virgo
-  [2, 3], // Libra
-  [1, 3], // Scorpio
-  [0, 3], // Sagittarius
-  [0, 2], // Capricorn
-  [0, 1], // Aquarius
-  [0, 0], // Pisces
+  [1, 0], [2, 0], [3, 0], [3, 1], [3, 2], [3, 3],
+  [2, 3], [1, 3], [0, 3], [0, 2], [0, 1], [0, 0],
 ];
 
 const CELL = 100;
 
-export function SouthIndianChart({
+export const SouthIndianChart = memo(function SouthIndianChart({
   chart,
   lagnaSign,
   title,
-}: {
-  chart: VargaChart;
-  lagnaSign: number;
-  title?: string;
-}) {
+  selected,
+  onSelect,
+}: ChartProps) {
   const { lang } = useI18n();
-
-  const bySign: string[][] = Array.from({ length: 12 }, () => []);
-  for (const pos of chart) {
-    if (pos.planet === "Lagna") continue;
-    bySign[pos.sign].push(planetAbbr(pos.planet, lang));
-  }
+  const bySign: VargaChart[] = Array.from({ length: 12 }, () => []);
+  for (const pos of chart) if (pos.planet !== "Lagna") bySign[pos.sign].push(pos);
 
   return (
-    <div className="card p-4">
-      {title && (
-        <div className="mb-2 text-center text-sm font-medium text-(--color-gold-soft)">
-          {title}
-        </div>
-      )}
-      <svg viewBox="0 0 400 400" className="mx-auto w-full max-w-md">
-        <rect x="1" y="1" width="398" height="398" fill="none" stroke="var(--accent)" strokeWidth="1.5" />
+    <ChartFrame title={title}>
+      <svg
+        viewBox="-1 -1 402 402"
+        className="mx-auto w-full max-w-md"
+        role={onSelect ? "group" : "img"}
+        aria-label={chartLabel(chart, title, lang)}
+      >
         {SIGN_CELL.map(([cx, cy], sign) => {
           const x = cx * CELL;
           const y = cy * CELL;
-          const isLagna = sign === lagnaSign;
+          const house = ((sign - lagnaSign + 12) % 12) + 1;
           const planets = bySign[sign];
+          const names = planets.map((p) => planetName(p.planet as never, lang)).join(", ");
           return (
             <g key={sign}>
               <rect
@@ -63,52 +49,48 @@ export function SouthIndianChart({
                 y={y}
                 width={CELL}
                 height={CELL}
-                fill={isLagna ? "var(--accent-soft)" : "none"}
+                fill={selected === house ? "var(--accent-soft)" : "transparent"}
                 stroke="var(--accent)"
-                strokeWidth="1"
+                strokeWidth="1.25"
+                {...(onSelect && {
+                  role: "button",
+                  tabIndex: 0,
+                  "aria-pressed": selected === house,
+                  "aria-label": `${lang === "hi" ? "भाव" : "House"} ${house}, ${signName(sign, lang)}${names && `: ${names}`}`,
+                  onClick: () => onSelect(house),
+                  onKeyDown: (e: React.KeyboardEvent) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onSelect(house);
+                    }
+                  },
+                })}
               />
-              {isLagna && (
-                <line
-                  x1={x}
-                  y1={y + 22}
-                  x2={x + 22}
-                  y2={y}
-                  stroke="var(--accent)"
-                  strokeWidth="1.5"
-                />
-              )}
-              <text x={x + 5} y={y + 13} fontSize="9" fill="var(--color-ink-soft)">
-                {signName(sign, lang).slice(0, lang === "hi" ? 4 : 3)}
-              </text>
-              {planets.map((p, j) => {
-                const perRow = 3;
-                const row = Math.floor(j / perRow);
-                const col = j % perRow;
-                return (
+              <g pointerEvents="none" aria-hidden>
+                {sign === lagnaSign && (
+                  <line x1={x + CELL - 24} y1={y} x2={x + CELL} y2={y + 24} stroke="var(--accent)" strokeWidth="1.5" />
+                )}
+                <text x={x + 7} y={y + 18} fontSize="12" fill="var(--color-ink-soft)">
+                  {signName(sign, lang).slice(0, lang === "hi" ? 5 : 3)}
+                </text>
+                {planets.map((p, j) => (
                   <text
-                    key={j}
-                    x={x + 20 + col * 28}
-                    y={y + 42 + row * 18}
+                    key={p.planet}
+                    x={x + 20 + (j % 3) * 30}
+                    y={y + 45 + Math.floor(j / 3) * 20}
                     textAnchor="middle"
-                    fontSize="13"
+                    fontSize="15"
                     fontWeight="600"
                     fill="var(--color-ink)"
                   >
-                    {p}
+                    {planetAbbr(p.planet as never, lang)}
                   </text>
-                );
-              })}
+                ))}
+              </g>
             </g>
           );
         })}
-        {/* center title block */}
-        <text x="200" y="195" textAnchor="middle" fontSize="14" fill="var(--color-gold-soft)">
-          {title ?? ""}
-        </text>
-        <text x="200" y="215" textAnchor="middle" fontSize="20" fill="var(--accent)">
-          ॐ
-        </text>
       </svg>
-    </div>
+    </ChartFrame>
   );
-}
+});

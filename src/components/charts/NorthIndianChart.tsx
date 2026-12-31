@@ -3,26 +3,18 @@
 // Classic North Indian (diamond) chart. Houses are fixed positions;
 // the sign number rotates with the lagna. Planets render inside houses.
 
+import { memo } from "react";
 import type { VargaChart } from "@/lib/astro/types";
-import { planetAbbr } from "@/lib/format";
+import { planetAbbr, planetName, signName } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { ChartFrame, chartLabel, type ChartProps } from "./ChartFrame";
 
 const S = 400;
 
 /** Centroid label positions for houses 1–12 (anti-clockwise from top diamond) */
 const HOUSE_POS: [number, number][] = [
-  [200, 105], // 1
-  [100, 48],  // 2
-  [46, 100],  // 3
-  [95, 200],  // 4
-  [46, 300],  // 5
-  [100, 352], // 6
-  [200, 295], // 7
-  [300, 352], // 8
-  [354, 300], // 9
-  [305, 200], // 10
-  [354, 100], // 11
-  [300, 48],  // 12
+  [200, 105], [100, 48], [46, 100], [95, 200], [46, 300], [100, 352],
+  [200, 295], [300, 352], [354, 300], [305, 200], [354, 100], [300, 48],
 ];
 
 /** Where the small sign-number sits within each house */
@@ -31,82 +23,106 @@ const SIGN_POS: [number, number][] = [
   [200, 225], [345, 382], [384, 345], [240, 200], [384, 55], [345, 18],
 ];
 
-export function NorthIndianChart({
+/** Outline of each house, used for the fill and as the click target */
+const HOUSE_SHAPE = [
+  "200,0 300,100 200,200 100,100",
+  "0,0 200,0 100,100",
+  "0,0 100,100 0,200",
+  "100,100 200,200 100,300 0,200",
+  "0,200 100,300 0,400",
+  "0,400 100,300 200,400",
+  "200,200 300,300 200,400 100,300",
+  "200,400 300,300 400,400",
+  "400,400 300,300 400,200",
+  "300,100 400,200 300,300 200,200",
+  "400,200 300,100 400,0",
+  "200,0 400,0 300,100",
+];
+
+function planetsByHouse(chart: VargaChart, lagnaSign: number) {
+  const byHouse: VargaChart[] = Array.from({ length: 12 }, () => []);
+  for (const pos of chart) {
+    if (pos.planet !== "Lagna") byHouse[(pos.sign - lagnaSign + 12) % 12].push(pos);
+  }
+  return byHouse;
+}
+
+export const NorthIndianChart = memo(function NorthIndianChart({
   chart,
   lagnaSign,
   title,
-}: {
-  chart: VargaChart;
-  lagnaSign: number;
-  title?: string;
-}) {
+  selected,
+  onSelect,
+}: ChartProps) {
   const { lang } = useI18n();
-
-  // Group planets by house relative to lagna
-  const byHouse: string[][] = Array.from({ length: 12 }, () => []);
-  for (const pos of chart) {
-    if (pos.planet === "Lagna") continue;
-    const house = ((pos.sign - lagnaSign + 12) % 12) + 1;
-    byHouse[house - 1].push(planetAbbr(pos.planet, lang));
-  }
+  const byHouse = planetsByHouse(chart, lagnaSign);
 
   return (
-    <div className="card p-4">
-      {title && (
-        <div className="mb-2 text-center text-sm font-medium text-(--color-gold-soft)">
-          {title}
-        </div>
-      )}
-      <svg viewBox={`0 0 ${S} ${S}`} className="mx-auto w-full max-w-md">
-        <rect x="1" y="1" width={S - 2} height={S - 2} fill="none" stroke="var(--accent)" strokeWidth="1.5" />
-        {/* diagonals */}
-        <line x1="1" y1="1" x2={S - 1} y2={S - 1} stroke="var(--accent)" strokeWidth="1" />
-        <line x1={S - 1} y1="1" x2="1" y2={S - 1} stroke="var(--accent)" strokeWidth="1" />
-        {/* midpoint diamond */}
-        <line x1={S / 2} y1="1" x2="1" y2={S / 2} stroke="var(--accent)" strokeWidth="1" />
-        <line x1="1" y1={S / 2} x2={S / 2} y2={S - 1} stroke="var(--accent)" strokeWidth="1" />
-        <line x1={S / 2} y1={S - 1} x2={S - 1} y2={S / 2} stroke="var(--accent)" strokeWidth="1" />
-        <line x1={S - 1} y1={S / 2} x2={S / 2} y2="1" stroke="var(--accent)" strokeWidth="1" />
-
-        {HOUSE_POS.map(([x, y], i) => {
-          const sign = ((lagnaSign + i) % 12) + 1; // 1-based sign number
-          const planets = byHouse[i];
+    <ChartFrame title={title}>
+      <svg
+        viewBox={`-1 -1 ${S + 2} ${S + 2}`}
+        className="mx-auto w-full max-w-md"
+        role={onSelect ? "group" : "img"}
+        aria-label={chartLabel(chart, title, lang)}
+      >
+        {HOUSE_SHAPE.map((points, i) => {
+          const house = i + 1;
+          const sign = (lagnaSign + i) % 12;
+          const names = byHouse[i].map((p) => planetName(p.planet as never, lang)).join(", ");
           return (
-            <g key={i}>
-              <text
-                x={SIGN_POS[i][0]}
-                y={SIGN_POS[i][1]}
-                textAnchor="middle"
-                fontSize="11"
-                fill="var(--color-ink-soft)"
-              >
-                {sign}
-              </text>
-              {planets.map((p, j) => {
-                const perRow = 3;
-                const row = Math.floor(j / perRow);
-                const col = j % perRow;
-                const rowCount = Math.min(planets.length - row * perRow, perRow);
-                const dx = (col - (rowCount - 1) / 2) * 26;
-                const dy = row * 15 - ((Math.ceil(planets.length / perRow) - 1) * 15) / 2;
-                return (
-                  <text
-                    key={j}
-                    x={x + dx}
-                    y={y + dy}
-                    textAnchor="middle"
-                    fontSize="13"
-                    fontWeight="600"
-                    fill="var(--color-ink)"
-                  >
-                    {p}
-                  </text>
-                );
+            <polygon
+              key={house}
+              points={points}
+              stroke="var(--accent)"
+              strokeWidth="1.25"
+              fill={selected === house ? "var(--accent-soft)" : "transparent"}
+              {...(onSelect && {
+                role: "button",
+                tabIndex: 0,
+                "aria-pressed": selected === house,
+                "aria-label": `${lang === "hi" ? "भाव" : "House"} ${house}, ${signName(sign, lang)}${names && `: ${names}`}`,
+                onClick: () => onSelect(house),
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelect(house);
+                  }
+                },
               })}
-            </g>
+            />
           );
         })}
+        <g pointerEvents="none" aria-hidden>
+          {HOUSE_POS.map(([x, y], i) => {
+            const planets = byHouse[i];
+            const rows = Math.ceil(planets.length / 3);
+            return (
+              <g key={i}>
+                <text x={SIGN_POS[i][0]} y={SIGN_POS[i][1] + 4} textAnchor="middle" fontSize="12" fill="var(--color-ink-soft)">
+                  {((lagnaSign + i) % 12) + 1}
+                </text>
+                {planets.map((p, j) => {
+                  const row = Math.floor(j / 3);
+                  const inRow = Math.min(planets.length - row * 3, 3);
+                  return (
+                    <text
+                      key={p.planet}
+                      x={x + ((j % 3) - (inRow - 1) / 2) * 27}
+                      y={y + row * 17 - ((rows - 1) * 17) / 2 + 4}
+                      textAnchor="middle"
+                      fontSize="15"
+                      fontWeight="600"
+                      fill="var(--color-ink)"
+                    >
+                      {planetAbbr(p.planet as never, lang)}
+                    </text>
+                  );
+                })}
+              </g>
+            );
+          })}
+        </g>
       </svg>
-    </div>
+    </ChartFrame>
   );
-}
+});

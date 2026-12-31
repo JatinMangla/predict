@@ -18,7 +18,7 @@ export function DashaTimeline({ kundli }: { kundli: Kundli }) {
   return (
     <div className="space-y-4">
       <div className="card p-5">
-        <h3 className="mb-2 text-sm font-medium text-(--color-ink-soft)">{t("currentDasha")}</h3>
+        <h3 className="mb-2 text-base font-semibold">{t("currentDasha")}</h3>
         <div className="flex flex-wrap gap-2">
           {chain.map((p, i) => (
             <span key={i} className="accent-bg rounded-lg px-3 py-1.5 text-sm">
@@ -45,23 +45,25 @@ export function DashaTimeline({ kundli }: { kundli: Kundli }) {
 
 function MdRow({ md, now, birthMs }: { md: DashaPeriod; now: number; birthMs: number }) {
   const { t, lang } = useI18n();
-  const [open, setOpen] = useState(false);
   const active = now >= md.start && now < md.end;
+  const [open, setOpen] = useState(active);
   if (md.end < birthMs) return null;
 
   return (
     <div>
       <button
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm transition hover:bg-(--color-surface-3) ${
+        className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm transition hover:bg-(--color-surface-3) ${
           active ? "accent-bg" : ""
         }`}
       >
         <span className="font-medium">
           {planetName(md.lord, lang)} {t("mahadasha")}
-          {active && <span className="accent-text ml-2 text-xs">●</span>}
+          {active && <span className="accent-text ml-2 text-sm">{lang === "hi" ? "वर्तमान" : "now"}</span>}
         </span>
-        <span className="text-xs text-(--color-ink-soft)">
+        <span className="text-right text-sm text-(--color-ink-soft)">
           {fmtDate(Math.max(md.start, birthMs), lang)} — {fmtDate(md.end, lang)}
         </span>
       </button>
@@ -80,13 +82,15 @@ function MdRow({ md, now, birthMs }: { md: DashaPeriod; now: number; birthMs: nu
 
 function AdRow({ ad, now, birthMs }: { ad: DashaPeriod; now: number; birthMs: number }) {
   const { t, lang } = useI18n();
-  const [open, setOpen] = useState(false);
   const active = now >= ad.start && now < ad.end;
+  const [open, setOpen] = useState(active);
   return (
     <div className="border-l border-(--color-line) pl-3">
       <button
+        type="button"
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`flex w-full items-center justify-between py-1.5 text-left text-xs transition hover:text-(--color-gold-soft) ${
+        className={`flex w-full min-h-11 items-center justify-between gap-3 py-1.5 text-left text-sm transition hover:text-(--color-gold-soft) ${
           active ? "accent-text font-semibold" : "text-(--color-ink-soft)"
         }`}
       >
@@ -106,8 +110,8 @@ function AdRow({ ad, now, birthMs }: { ad: DashaPeriod; now: number; birthMs: nu
               return (
                 <div
                   key={k}
-                  className={`flex justify-between py-0.5 text-[11px] ${
-                    pdActive ? "accent-text" : "text-(--color-ink-soft)/70"
+                  className={`flex justify-between gap-3 py-1 text-sm ${
+                    pdActive ? "accent-text" : "text-(--color-ink-soft)"
                   }`}
                 >
                   <span>{planetName(pd.lord, lang)}</span>

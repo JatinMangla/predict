@@ -93,15 +93,6 @@ export function ascendantSidereal(
   return norm360(ascTropical - trueAyanamsa(utcMs));
 }
 
-/** Sidereal midheaven (MC) longitude */
-export function midheavenSidereal(utcMs: number, longitude: number): number {
-  const gastHours = SiderealTime(new Date(utcMs));
-  const ramc = norm360(gastHours * 15 + longitude) * DEG;
-  const eps = trueObliquity(utcMs) * DEG;
-  const mcTropical = norm360(Math.atan2(Math.sin(ramc), Math.cos(ramc) * Math.cos(eps)) / DEG);
-  return norm360(mcTropical - trueAyanamsa(utcMs));
-}
-
 /**
  * Sunrise/sunset (UTC ms) for a civil date at a place. The search starts at
  * the place's MEAN SOLAR midnight (UTC midnight shifted by longitude/15 h),
@@ -150,4 +141,26 @@ export function sunriseSunset(
     latitude,
     longitude
   );
+}
+
+/**
+ * First rise or set of the Sun or Moon after an instant, searching at most
+ * `limitDays` ahead.
+ */
+export function riseSetAfter(
+  body: "Sun" | "Moon",
+  direction: 1 | -1,
+  fromMs: number,
+  latitude: number,
+  longitude: number,
+  limitDays = 1
+): number | undefined {
+  try {
+    const observer = new Observer(latitude, longitude, 0);
+    const b = body === "Sun" ? Body.Sun : Body.Moon;
+    const hit = SearchRiseSet(b, observer, direction, new Date(fromMs), limitDays);
+    return hit ? hit.date.getTime() : undefined;
+  } catch {
+    return undefined;
+  }
 }

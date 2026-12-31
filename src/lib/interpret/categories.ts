@@ -142,7 +142,3 @@ export const CATEGORIES: CategoryDef[] = [
     },
   },
 ];
-
-export function findCategory(key: string): CategoryDef | undefined {
-  return CATEGORIES.find((c) => c.key === key);
-}

@@ -236,8 +236,10 @@ export interface NameCheck {
   suggestedNumbers: number[];
 }
 
-export function checkName(name: string, driver: number, conductor: number): NameCheck {
+/** null when the name has no Latin letter to count (e.g. written in Hindi) */
+export function checkName(name: string, driver: number, conductor: number): NameCheck | null {
   const compound = chaldeanCompound(name);
+  if (compound === 0) return null;
   const nameNumber = reduceNumber(compound);
   const withDriver = numberRelation(nameNumber, driver);
   const withConductor = numberRelation(nameNumber, conductor);

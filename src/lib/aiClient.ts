@@ -38,6 +38,8 @@ export interface AiCallResult {
   answer: string;
   provider: string;
   costUsd: number;
+  /** the answer was cut short (length limit, lost connection, provider stop) */
+  incomplete?: boolean;
 }
 
 /** Anthropic's own remaining limits, read from its response headers */
@@ -212,15 +214,17 @@ export async function getUsageSummary(): Promise<UsageSummary> {
   const limit = remote?.gemini.limit ?? GEMINI_FREE_RPD;
   // The server restarts and loses its count; this device only sees its own
   // calls. Trusting the larger figure keeps the meter honest either way.
-  const used = Math.max(localGemini, remote?.gemini.used ?? 0);
-  const exhausted = remote?.gemini.exhausted ?? false;
+  // A snapshot taken before Pacific midnight says nothing about today.
+  const today = remote?.pacificDate === ptDateStr() ? remote.gemini : null;
+  const used = Math.max(localGemini, today?.used ?? 0);
+  const exhausted = today?.exhausted ?? false;
 
   return {
     geminiCallsToday: used,
     geminiRemaining: exhausted ? 0 : Math.max(0, limit - used),
     geminiLimit: limit,
     exhausted,
-    throttledUntil: remote?.gemini.throttledUntil ?? null,
+    throttledUntil: today?.throttledUntil ?? null,
     resetAt: remote?.resetAt ?? null,
     syncedAt: cache.syncedAt,
     stale: quotaIsStale(),
@@ -230,12 +234,21 @@ export async function getUsageSummary(): Promise<UsageSummary> {
   };
 }
 
-export type AiCallError = "quota-exhausted" | "throttled" | "unavailable" | "failed";
+export type AiCallError =
+  | "quota-exhausted"
+  | "throttled"
+  | "unavailable"
+  | "failed"
+  /** the session expired: the user must sign in again */
+  | "signed-out"
+  /** cancelled through opts.signal; show nothing */
+  | "aborted";
 
 /** Translation key explaining a failed AI call */
 export function aiErrorKey(
   err: AiCallError
-): "aiQuotaExhausted" | "aiThrottled" | "aiUnavailable" {
+): "aiQuotaExhausted" | "aiThrottled" | "aiSignedOut" | "aiUnavailable" {
+  if (err === "signed-out") return "aiSignedOut";
   if (err === "quota-exhausted") return "aiQuotaExhausted";
   if (err === "throttled") return "aiThrottled";
   return "aiUnavailable";
@@ -246,12 +259,41 @@ export type AiMode = "standard" | "rashi" | "verify" | "schedule" | "match";
 export interface AiCallOptions {
   /** receives each chunk of the answer as it is written */
   onDelta?: (text: string) => void;
+  /** abort to cancel the call and stop the provider */
+  signal?: AbortSignal;
   /** earlier Q&A of this consultation, oldest first (last 4 are sent) */
   history?: { q: string; a: string }[];
   /** the second chart for "match" mode */
   partner?: Kundli;
   /** where the native lives now, named in the context */
   currentPlace?: string;
+}
+
+type StreamMessage = { type: string; text?: string } & Record<string, unknown>;
+
+/** Which failure a 429 is: only the server can say the day's quota is gone */
+function limitError(data: Record<string, unknown> | null): AiCallError {
+  adoptQuota(data?.quota as RemoteQuota | undefined);
+  return data?.error === "provider-quota" ? "quota-exhausted" : "throttled";
+}
+
+/** Add one call to the durable log; a storage failure never loses an answer */
+async function logUsage(provider: string, usage: unknown): Promise<number> {
+  const u = (usage ?? {}) as { costUsd?: number; inputTokens?: number; outputTokens?: number };
+  const costUsd = Number(u.costUsd ?? 0);
+  try {
+    await db.aiUsage.add({
+      date: ptDateStr(),
+      provider,
+      inputTokens: Number(u.inputTokens ?? 0),
+      outputTokens: Number(u.outputTokens ?? 0),
+      costUsd,
+      createdAt: Date.now(),
+    });
+  } catch {
+    // the meter is best-effort
+  }
+  return costUsd;
 }
 
 /** Make one AI call; usage recorded for the real-quota meter. */
@@ -264,7 +306,11 @@ export async function callAi(
   mode: AiMode = "standard",
   opts: AiCallOptions = {}
 ): Promise<AiCallResult | AiCallError> {
+  let answer = "";
+  let provider = "unknown";
+  let final: StreamMessage | null = null;
   try {
+    if (opts.signal?.aborted) return "aborted";
     const headers: Record<string, string> = {
       "content-type": "application/json",
     };
@@ -273,6 +319,7 @@ export async function callAi(
     const res = await fetch("/api/ask-ai", {
       method: "POST",
       headers,
+      signal: opts.signal,
       body: JSON.stringify({
         question,
         lang,
@@ -287,12 +334,12 @@ export async function callAi(
     });
     cache.callsSinceSync += 1;
 
+    // An expired session answers 401, or (through a redirect) with a web page
+    const isPage = res.headers.get("content-type")?.includes("text/html") ?? false;
+    if (res.status === 401 || res.redirected || (res.ok && isPage)) return "signed-out";
+
     if (!res.ok || !res.body) {
-      if (res.status === 429) {
-        const data = await res.json().catch(() => null);
-        adoptQuota(data?.quota);
-        return data?.error === "provider-throttled" ? "throttled" : "quota-exhausted";
-      }
+      if (res.status === 429) return limitError(await res.json().catch(() => null));
       void refreshQuota();
       return res.status === 503 ? "unavailable" : "failed";
     }
@@ -301,8 +348,6 @@ export async function callAi(
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "";
-    let answer = "";
-    let final: Record<string, unknown> | null = null;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -312,48 +357,50 @@ export async function callAi(
         const line = buf.slice(0, nl);
         buf = buf.slice(nl + 1);
         if (!line.trim()) continue;
-        const msg = JSON.parse(line) as { type: string; text?: string } & Record<string, unknown>;
+        const msg = JSON.parse(line) as StreamMessage;
         if (msg.type === "delta" && msg.text) {
           answer += msg.text;
+          if (typeof msg.provider === "string") provider = msg.provider;
           opts.onDelta?.(msg.text);
         } else {
           final = msg;
         }
       }
     }
-
-    if (!final || final.type === "error") {
-      const status = Number(final?.status ?? 502);
-      if (status === 429) {
-        adoptQuota(final?.quota as RemoteQuota | undefined);
-        return final?.error === "provider-throttled" ? "throttled" : "quota-exhausted";
-      }
-      void refreshQuota();
-      return status === 503 ? "unavailable" : "failed";
-    }
-
-    const usage = (final.usage ?? {}) as { costUsd?: number; inputTokens?: number; outputTokens?: number };
-    const costUsd = Number(usage.costUsd ?? 0);
-    const provider = String(final.provider ?? "unknown");
-    await db.aiUsage.add({
-      date: ptDateStr(),
-      provider,
-      inputTokens: Number(usage.inputTokens ?? 0),
-      outputTokens: Number(usage.outputTokens ?? 0),
-      costUsd,
-      createdAt: Date.now(),
-    });
-    // Every answer carries the server's fresh figures; the 10-call and hourly
-    // triggers only have to cover calls that failed to return one.
-    adoptQuota(final.quota as RemoteQuota | undefined);
-    void refreshQuota();
-    notify();
-    return { answer: String(final.answer ?? answer), provider, costUsd };
   } catch {
+    if (opts.signal?.aborted) return "aborted";
     cache.callsSinceSync += 1;
     notify();
-    return "failed";
+    if (!answer) return "failed";
   }
+  if (opts.signal?.aborted) return "aborted";
+
+  if (final?.type !== "done") {
+    void refreshQuota();
+    // Cut off part-way: what was written is still worth reading
+    if (answer) {
+      await logUsage(provider, undefined);
+      notify();
+      return { answer, provider, costUsd: 0, incomplete: true };
+    }
+    const status = Number(final?.status ?? 502);
+    if (status === 429) return limitError(final);
+    return status === 503 ? "unavailable" : "failed";
+  }
+
+  provider = String(final.provider ?? provider);
+  const costUsd = await logUsage(provider, final.usage);
+  // Every answer carries the server's fresh figures; the 10-call and hourly
+  // triggers only have to cover calls that failed to return one.
+  adoptQuota(final.quota as RemoteQuota | undefined);
+  void refreshQuota();
+  notify();
+  return {
+    answer: String(final.answer ?? answer),
+    provider,
+    costUsd,
+    ...(final.incomplete ? { incomplete: true } : {}),
+  };
 }
 
 export function fmtCost(usd: number): string {

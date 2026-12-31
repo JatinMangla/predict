@@ -11,7 +11,7 @@ import {
   LUNAR_MONTHS,
 } from "./hinduCalendar";
 
-const DELHI = { lat: 28.6139, lon: 77.209, tz: -330 }; // IST = UTC+5:30
+const DELHI = { lat: 28.6139, lon: 77.209, tz: "Asia/Kolkata" };
 
 describe("hindu calendar month grid", () => {
   const jan2024 = buildMonthCalendar(2024, 0, DELHI.lat, DELHI.lon, DELHI.tz);
@@ -169,5 +169,70 @@ describe("Adhika masa (2026 has Adhika Jyeshtha, 17 May – 15 Jun)", () => {
   it("lunarMonthInfo reports the Adhika flag", () => {
     expect(lunarMonthInfo(Date.UTC(2026, 4, 25)).adhika).toBe(true);
     expect(lunarMonthInfo(Date.UTC(2026, 5, 25)).adhika).toBe(false);
+  });
+});
+
+describe("night-time festivals are never dropped or doubled", () => {
+  const datesOf = (year: number, month: number, name: string) =>
+    buildMonthCalendar(year, month, DELHI.lat, DELHI.lon, DELHI.tz)
+      .filter((d) => d.festivals.some((f) => f.en.startsWith(name)))
+      .map((d) => d.date);
+
+  it("Karwa Chauth on 29 Oct 2026 (Chaturthi spans no midnight)", () => {
+    expect(datesOf(2026, 9, "Karwa Chauth")).toEqual(["2026-10-29"]);
+  });
+
+  it("Holika Dahan in 2029 and 2030, Holi on the following day", () => {
+    for (const year of [2029, 2030]) {
+      const holika = [1, 2].flatMap((m) => datesOf(year, m, "Holika Dahan"));
+      const holi = [1, 2].flatMap((m) => datesOf(year, m, "Holi ("));
+      expect(holika).toHaveLength(1);
+      expect(holi).toHaveLength(1);
+      expect(Date.parse(holi[0]) - Date.parse(holika[0])).toBe(86400 * 1000);
+    }
+    expect(datesOf(2029, 1, "Holika Dahan")).toEqual(["2029-02-28"]);
+    expect(datesOf(2030, 2, "Holika Dahan")).toEqual(["2030-03-19"]);
+  });
+
+  it("Maha Shivratri in 2031", () => {
+    expect([1, 2].flatMap((m) => datesOf(2031, m, "Maha Shivratri"))).toEqual(["2031-02-20"]);
+  });
+
+  it("every festival appears exactly once per year of its lunar month", () => {
+    const count = new Map<string, number>();
+    for (let y = 2024; y <= 2033; y++)
+      for (let m = 0; m < 12; m++)
+        for (const d of buildMonthCalendar(y, m, DELHI.lat, DELHI.lon, DELHI.tz))
+          for (const f of d.festivals) count.set(f.en, (count.get(f.en) ?? 0) + 1);
+    // ten lunar years fit in the ten calendar years, give or take the edges
+    for (const [name, n] of count) {
+      expect(n, name).toBeGreaterThanOrEqual(9);
+      expect(n, name).toBeLessThanOrEqual(11);
+    }
+    expect(count.size).toBe(35);
+  }, 30000);
+});
+
+describe("Sankranti is dated by the ingress", () => {
+  const makar = (year: number) =>
+    buildMonthCalendar(year, 0, DELHI.lat, DELHI.lon, DELHI.tz).find((d) => d.sankrantiSign === 9)!;
+
+  it("Makar 2025 falls on 14 Jan IST (ingress that morning)", () => {
+    const d = makar(2025);
+    expect(d.date).toBe("2025-01-14");
+    expect(d.sankrantiMs!).toBeGreaterThan(d.dayStartMs);
+    expect(d.sankrantiMs!).toBeLessThan(d.sunsetMs!);
+  });
+
+  it("an ingress after sunset goes to the next day (Makar 2024)", () => {
+    const d = makar(2024);
+    expect(d.date).toBe("2024-01-15");
+    expect(d.sankrantiMs!).toBeLessThan(d.sunriseMs!);
+  });
+
+  it("marks an ingress that lands on the 1st of a month", () => {
+    const all = [];
+    for (let m = 0; m < 12; m++) all.push(...buildMonthCalendar(2026, m, DELHI.lat, DELHI.lon, DELHI.tz));
+    expect(all.filter((d) => d.sankrantiSign !== undefined)).toHaveLength(12);
   });
 });

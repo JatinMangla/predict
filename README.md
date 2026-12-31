@@ -18,14 +18,14 @@ All astronomy runs **in the browser, offline**. The AI (Claude, falling back to 
 | **Shani** | Full Sade Sati and Dhaiya (Kantaka / Ashtama) timeline with exact dates |
 | **Kundli Milan** | Ashtakoota 36 gunas, Nadi/Bhakoot/Gana cancellations, Manglik parity, Rajju and Vedha |
 | **Numerology** | Pythagorean core numbers; **Chaldean (Cheiro)** name number with compound meanings and a name-compatibility check; **Lo Shu grid** with planes and missing numbers; **Kua**; pinnacles and challenges; personal year/month/day |
-| **Panchang** | Tithi, vara, nakshatra, yoga, karana; Amanta month with **Adhika masa**; Vikram Samvat; 30+ festivals (nishita rule for night festivals); Rahu Kaal, Yamaganda, Gulika, Abhijit; **choghadiya and hora** |
+| **Panchang** | Tithi, vara, nakshatra, yoga, karana; Amanta month with **Adhika masa**; Vikram Samvat; 30+ festivals (moonrise, pradosh and nishita rules for night festivals), end times of each limb, moonrise and moonset; Rahu Kaal, Yamaganda, Gulika, Abhijit; **choghadiya and hora** |
 | **Precision timing** | Classical five-step funnel: birth-time confidence → natal promise → dasha → gochara → muhurta |
 | **Gemstones** | Suitability judged from functional rulership for **your lagna**, not the birthday |
 
 ## AI readings
 
 - Answers **stream** as they are written, render as formatted text, and **follow-up questions remember the conversation**.
-- Saved answers reopen without spending quota.
+- Every finished reading is saved on the device and reopens without spending quota. A reading can be stopped at any time.
 - The prompt carries the full chart: D1 with degrees and nakshatras, house lords, D9/D10, SAV, running and upcoming dashas, Yogini dasha, chara karakas, Sade Sati dates, transits judged from the lagna, and numerology.
 - Modes: open question, life-area reading, date-and-time plan, "verify someone else's forecast against my chart", and match.
 - Provider order: **Claude Opus 5.5** (adaptive thinking, server-side refusal fallback) → **Gemini Flash** free tier. There is a real quota meter for Gemini's free limit.
@@ -34,9 +34,25 @@ All astronomy runs **in the browser, offline**. The AI (Claude, falling back to 
 
 Timings depend on local sunrise. Set **Settings → Where you are now** so Rahu Kaal, choghadiya, panchang and day scores use the city you live in; the birth place drives only the natal chart.
 
+## Your data
+
+Kundlis, answers and settings live only in this browser. **Settings → Backup** exports them to a file (API keys excluded) and restores them on another device.
+
+- **Print or save PDF** on the kundli page gives a full report.
+- **Add to my calendar** exports festivals, Rahu Kaal, good days and slow-planet transits as an `.ics` file.
+- Pages you have opened work offline.
+- Light and dark themes; English and Hindi.
+
+## Architecture notes
+
+- `lib/astroTasks.ts` runs the long scans in a Web Worker (`lib/astro.worker.ts`), falling back to the main thread.
+- `lib/kundliCache.ts` keeps one computed chart per profile version.
+- `lib/astro/zone.ts` does time-zone arithmetic on `Intl`; tests check it against luxon.
+- `app/globals.css` holds every colour token for both themes; `components/ui.tsx` holds the shared controls.
+
 ## Tech stack
 
-Next.js 15 (App Router) · TypeScript · Tailwind CSS 4 · astronomy-engine · luxon · Dexie (IndexedDB) · Auth.js v5 (Google) · Vitest · Vercel
+Next.js 15 (App Router) · TypeScript · Tailwind CSS 4 · astronomy-engine · Dexie (IndexedDB) · Auth.js v5 (Google) · Vitest · Vercel
 
 ## Local development
 
@@ -66,6 +82,6 @@ Google OAuth: create a Web OAuth client, add `http://localhost:3000/api/auth/cal
 - **Vara:** the Vedic day runs from sunrise to sunrise; sunrise is searched for the civil date itself, so late-evening births keep their weekday.
 - **Lunar months:** exact new-moon boundaries; an Amanta month without a sankranti is Adhika and holds no festivals (checked against Adhika Jyeshtha 2026).
 - **Rahu/Ketu:** mean node. **Houses:** whole sign. **Dasha year:** 365.25 days.
-- Validated by 140+ unit tests against known astronomical and panchang reference points (sankranti dates, documented full and new moons, Sade Sati dates, ashtakavarga totals, textbook guna scores, Kua tables).
+- Validated by 210+ unit tests against known astronomical and panchang reference points (sankranti dates, documented full and new moons, Sade Sati dates, ashtakavarga totals, textbook guna scores, Kua tables).
 
 Astrology is a traditional interpretive system, not a predictive science. Treat the readings as reflection and guidance, never as a substitute for medical, legal or financial advice.

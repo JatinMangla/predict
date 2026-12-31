@@ -4,25 +4,16 @@ import type { Kundli } from "@/lib/astro/types";
 import { useI18n } from "@/lib/i18n";
 import { YOGA_MEANINGS } from "@/lib/interpret/kb/yogaMeanings";
 
-export function YogaList({ kundli }: { kundli: Kundli }) {
+function YogaCard({ y }: { y: Kundli["yogas"][number] }) {
   const { t, lang } = useI18n();
-  const yogas = kundli.yogas.filter((y) => y.kind === "yoga");
-  const doshas = kundli.yogas.filter((y) => y.kind === "dosha" && !y.cancelledBy?.length);
-  const cancelled = kundli.yogas.filter((y) => y.kind === "dosha" && y.cancelledBy?.length);
-
-  if (kundli.yogas.length === 0) {
-    return <p className="text-sm text-(--color-ink-soft)">{t("noYogas")}</p>;
-  }
-
   const strengthLabel = (s: number) =>
     s === 3 ? t("strong") : s === 2 ? t("moderate") : t("mild");
 
-  const Card = ({ y }: { y: Kundli["yogas"][number] }) => {
     const kb = YOGA_MEANINGS[y.key];
     return (
       <div className="card p-4">
         <div className="flex items-start justify-between gap-2">
-          <h4 className="font-medium text-(--color-gold-soft)">
+          <h4 className="font-semibold">
             {kb ? (lang === "hi" ? kb.name.hi : kb.name.en) : y.key}
           </h4>
           <span
@@ -48,37 +39,47 @@ export function YogaList({ kundli }: { kundli: Kundli }) {
         )}
       </div>
     );
-  };
+}
+
+export function YogaList({ kundli }: { kundli: Kundli }) {
+  const { t, lang } = useI18n();
+  const yogas = kundli.yogas.filter((y) => y.kind === "yoga");
+  const doshas = kundli.yogas.filter((y) => y.kind === "dosha" && !y.cancelledBy?.length);
+  const cancelled = kundli.yogas.filter((y) => y.kind === "dosha" && y.cancelledBy?.length);
+
+  if (kundli.yogas.length === 0) {
+    return <p className="text-sm text-(--color-ink-soft)">{t("noYogas")}</p>;
+  }
 
   return (
     <div className="space-y-6">
       {yogas.length > 0 && (
         <section>
-          <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-emerald-300">
+          <h3 className="mb-3 text-base font-semibold text-emerald-300">
             {t("yogas")} ({yogas.length})
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
             {yogas.map((y, i) => (
-              <Card key={i} y={y} />
+              <YogaCard key={i} y={y} />
             ))}
           </div>
         </section>
       )}
       {doshas.length > 0 && (
         <section>
-          <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-orange-300">
+          <h3 className="mb-3 text-base font-semibold text-orange-300">
             {t("doshas")} ({doshas.length})
           </h3>
           <div className="grid gap-3 md:grid-cols-2">
             {doshas.map((y, i) => (
-              <Card key={i} y={y} />
+              <YogaCard key={i} y={y} />
             ))}
           </div>
         </section>
       )}
       {cancelled.length > 0 && (
         <section>
-          <h3 className="mb-3 text-sm font-medium uppercase tracking-wider text-(--color-ink-soft)">
+          <h3 className="mb-3 text-base font-semibold text-(--color-ink-soft)">
             {lang === "hi" ? "निरस्त दोष" : "Cancelled doshas"} ({cancelled.length})
           </h3>
           <p className="mb-3 text-xs text-(--color-ink-soft)">
@@ -86,9 +87,9 @@ export function YogaList({ kundli }: { kundli: Kundli }) {
               ? "ये दोष कुंडली में बनते हैं, पर शास्त्रीय भंग-नियमों से निष्प्रभावी हो जाते हैं।"
               : "These form in the chart but are neutralised by classical cancellation rules — not active threats."}
           </p>
-          <div className="grid gap-3 opacity-80 md:grid-cols-2">
+          <div className="grid gap-3 md:grid-cols-2">
             {cancelled.map((y, i) => (
-              <Card key={i} y={y} />
+              <YogaCard key={i} y={y} />
             ))}
           </div>
         </section>

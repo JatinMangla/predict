@@ -5,8 +5,10 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -37,15 +39,20 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (stored === "hi" || stored === "en") setLangState(stored);
   }, []);
 
-  const setLang = (l: Lang) => {
+  const setLang = useCallback((l: Lang) => {
     setLangState(l);
+    document.documentElement.lang = l;
     localStorage.setItem("lang", l);
-  };
+  }, []);
 
-  const t = (key: keyof Dict) => DICTS[lang][key] ?? en[key] ?? key;
+  // Stable value: consumers re-render on a language change, nothing else
+  const value = useMemo<I18nContextValue>(
+    () => ({ lang, setLang, t: (key) => DICTS[lang][key] ?? en[key] ?? key }),
+    [lang, setLang]
+  );
 
   return (
-    <I18nContext.Provider value={{ lang, setLang, t }}>
+    <I18nContext.Provider value={value}>
       {children}
     </I18nContext.Provider>
   );

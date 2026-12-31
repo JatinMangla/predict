@@ -60,6 +60,8 @@ interface QuotaStore {
   geminiLimit: number;
   geminiLimitConfirmed: boolean;
   geminiExhausted: boolean;
+  /** the real call count from before a 429 forced `geminiUsed` to the limit */
+  geminiUsedBeforeExhaust?: number | null;
   geminiThrottledUntil: number | null;
   geminiObservedAt: number | null;
   /** which key the counter belongs to; a different key means a different quota */
@@ -99,6 +101,7 @@ function rollDay(): void {
   store.pacificDate = today;
   store.geminiUsed = 0;
   store.geminiExhausted = false;
+  store.geminiUsedBeforeExhaust = null;
   store.geminiThrottledUntil = null;
   store.geminiObservedAt = null;
 }
@@ -109,6 +112,7 @@ function switchKey(keyId: string): void {
   store.geminiKeyId = keyId;
   store.geminiUsed = 0;
   store.geminiExhausted = false;
+  store.geminiUsedBeforeExhaust = null;
   store.geminiThrottledUntil = null;
   store.geminiLimit = GEMINI_FREE_RPD;
   store.geminiLimitConfirmed = false;
@@ -118,6 +122,18 @@ export function recordGeminiCall(keyId: string): void {
   rollDay();
   switchKey(keyId);
   store.geminiUsed += 1;
+}
+
+/** Google answered, so any "quota spent" or burst flag we hold is wrong */
+export function recordGeminiSuccess(keyId: string): void {
+  rollDay();
+  switchKey(keyId);
+  if (store.geminiExhausted && store.geminiUsedBeforeExhaust != null) {
+    store.geminiUsed = store.geminiUsedBeforeExhaust;
+  }
+  store.geminiExhausted = false;
+  store.geminiUsedBeforeExhaust = null;
+  store.geminiThrottledUntil = null;
 }
 
 /** "27s" / "1.5s" → milliseconds */
@@ -177,6 +193,7 @@ export function recordGeminiQuotaError(
     }
     store.geminiExhausted = true;
     // Google's own count is authoritative: we are at (or past) the limit.
+    store.geminiUsedBeforeExhaust ??= store.geminiUsed;
     store.geminiUsed = Math.max(store.geminiUsed, store.geminiLimit);
     return { scope: "day", retryAfterMs };
   }

@@ -7,30 +7,27 @@ import {
   MASTER_MEANINGS,
 } from "@/lib/interpret/kb/numerologyMeanings";
 
+function Num({ label, value }: { label: string; value?: number }) {
+  if (!value) return null;
+  return (
+    <div className="card p-4">
+      <p className="accent-text font-display text-4xl leading-none">{value}</p>
+      <p className="mt-2 text-sm text-(--color-ink-soft)">{label}</p>
+    </div>
+  );
+}
+
 export function NumerologyCard({ numerology }: { numerology: NumerologyResult }) {
   const { t, lang } = useI18n();
   const bd = NUMBER_PROFILES[numerology.birthdayNumber];
   const lp = NUMBER_PROFILES[numerology.lifePathNumber];
   const pick = (b: { en: string; hi: string }) => (lang === "hi" ? b.hi : b.en);
 
-  const Num = ({ label, value, accent }: { label: string; value?: number; accent?: string }) =>
-    value === undefined ? null : (
-      <div className="card flex flex-col items-center p-4">
-        <span
-          className="flex h-14 w-14 items-center justify-center rounded-full border-2 text-2xl font-bold"
-          style={{ borderColor: accent ?? "var(--accent)", color: accent ?? "var(--accent)" }}
-        >
-          {value}
-        </span>
-        <span className="mt-2 text-center text-xs text-(--color-ink-soft)">{label}</span>
-      </div>
-    );
-
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Num label={t("birthdayNumber")} value={numerology.birthdayNumber} accent={bd?.accent} />
-        <Num label={t("lifePathNumber")} value={numerology.lifePathNumber} accent={lp?.accent} />
+        <Num label={t("birthdayNumber")} value={numerology.birthdayNumber} />
+        <Num label={t("lifePathNumber")} value={numerology.lifePathNumber} />
         <Num label={t("expressionNumber")} value={numerology.expressionNumber} />
         <Num label={t("soulUrgeNumber")} value={numerology.soulUrgeNumber} />
         <Num label={t("personalYear")} value={numerology.personalYear} />
@@ -39,11 +36,11 @@ export function NumerologyCard({ numerology }: { numerology: NumerologyResult })
 
       {bd && (
         <div className="card p-5">
-          <h3 className="mb-1 text-sm font-medium text-(--color-gold-soft)">
+          <h3 className="mb-1 text-base font-semibold">
             {t("birthdayNumber")} {numerology.birthdayNumber} · {t("rulingPlanet")}: {pick(bd.planet)}
           </h3>
           <p className="text-sm leading-relaxed">{pick(bd.traits)}</p>
-          <div className="mt-3 grid gap-2 text-xs text-(--color-ink-soft) sm:grid-cols-2">
+          <div className="mt-3 grid gap-2 text-sm text-(--color-ink-soft) sm:grid-cols-2">
             <p>
               <span className="accent-text">{t("luckyColors")}:</span> {pick(bd.luckyColors)}
             </p>
@@ -56,7 +53,7 @@ export function NumerologyCard({ numerology }: { numerology: NumerologyResult })
 
       {lp && numerology.lifePathNumber !== numerology.birthdayNumber && (
         <div className="card p-5">
-          <h3 className="mb-1 text-sm font-medium text-(--color-gold-soft)">
+          <h3 className="mb-1 text-base font-semibold">
             {t("lifePathNumber")} {numerology.lifePathNumber} · {t("rulingPlanet")}: {pick(lp.planet)}
           </h3>
           <p className="text-sm leading-relaxed">{pick(lp.traits)}</p>

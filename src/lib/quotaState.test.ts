@@ -6,6 +6,7 @@ import {
   recordClaudeHeaders,
   recordGeminiCall,
   recordGeminiQuotaError,
+  recordGeminiSuccess,
 } from "./quotaState";
 import { ptDateStr, ptDayEndMs, ptDayStartMs } from "./ptDay";
 
@@ -127,6 +128,18 @@ describe("gemini quota tracking", () => {
     const hit = recordGeminiQuotaError(key, { error: { code: 429 } });
     expect(hit.scope).toBe("unknown");
     expect(quotaSnapshot().gemini.exhausted).toBe(true);
+  });
+
+  it("clears a mistaken exhausted flag once Google answers again", () => {
+    const key = geminiKeyId("recovers", false);
+    recordGeminiCall(key);
+    recordGeminiQuotaError(key, dailyExhausted);
+    recordGeminiCall(key);
+    recordGeminiSuccess(key);
+    const q = quotaSnapshot().gemini;
+    expect(q.exhausted).toBe(false);
+    expect(q.used).toBeLessThan(q.limit);
+    expect(q.remaining).toBeGreaterThan(0);
   });
 
   it("starts a fresh count when the key changes", () => {

@@ -19,7 +19,7 @@ export function AshtakavargaGrid({ kundli }: { kundli: Kundli }) {
 
   return (
     <div className="card overflow-x-auto">
-      <table className="w-full min-w-[720px] text-center text-sm">
+      <table className="w-full min-w-[720px] print:min-w-0 text-center text-sm">
         <thead>
           <tr className="border-b border-(--color-line) text-(--color-ink-soft)">
             <th className="px-3 py-2 text-left"> </th>

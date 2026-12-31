@@ -4,11 +4,14 @@
 // name, gender, date, exact time, and place (offline autocomplete with a
 // manual-coordinates fallback for villages not in the database).
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { db } from "@/lib/db";
 import { useI18n } from "@/lib/i18n";
+import { birthTimeIssue } from "@/lib/astro/kundli";
+import { Notice, PageHeader, Segmented } from "@/components/ui";
 import { CitySearch, type CityPick } from "./CitySearch";
+import { MAX_DATE, MIN_DATE, parseCoordinate, validateBirth, type BirthError, type BirthField } from "./validate";
 import type { StoredProfile } from "@/lib/astro/types";
 
 const TIMEZONES = [
@@ -18,8 +21,44 @@ const TIMEZONES = [
   "America/Denver", "America/Los_Angeles", "America/Toronto", "UTC",
 ];
 
+const ERRORS: Record<BirthError, [string, string]> = {
+  required: ["Fill in this field.", "यह जानकारी भरें।"],
+  "date-range": ["Enter a date between 1900 and 2099.", "1900 से 2099 के बीच की तिथि भरें।"],
+  "pick-city": ["Choose a city from the list, or enter coordinates.", "सूची से शहर चुनें, या निर्देशांक भरें।"],
+  number: ["Enter a number, such as 28.61.", "संख्या भरें, जैसे 28.61।"],
+  "lat-range": ["Latitude must be between -90 and 90.", "अक्षांश -90 से 90 के बीच होना चाहिए।"],
+  "lon-range": ["Longitude must be between -180 and 180.", "देशांतर -180 से 180 के बीच होना चाहिए।"],
+};
+
+function Field({
+  id,
+  label,
+  error,
+  children,
+}: {
+  id: string;
+  label: ReactNode;
+  error?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <label htmlFor={id} className="mb-1 block text-sm text-(--color-ink-soft)">
+        {label}
+      </label>
+      {children}
+      {error && (
+        <p id={`${id}-error`} className="mt-1 text-sm text-(--color-caution)">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function BirthDetailsForm({ existing }: { existing?: StoredProfile }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const L = (en: string, hi: string) => (lang === "hi" ? hi : en);
   const router = useRouter();
   const [name, setName] = useState(existing?.name ?? "");
   const [gender, setGender] = useState<StoredProfile["gender"]>(existing?.gender ?? "male");
@@ -30,8 +69,29 @@ export function BirthDetailsForm({ existing }: { existing?: StoredProfile }) {
   const [lon, setLon] = useState<string>(existing ? String(existing.longitude) : "");
   const [tz, setTz] = useState(existing?.timezone ?? "Asia/Kolkata");
   const [manual, setManual] = useState(false);
-  const [error, setError] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const values = { name, date, time, place, lat, lon, manual };
+  const errors = submitted ? validateBirth(values) : {};
+  const message = (f: BirthField) => {
+    const code = errors[f];
+    return code ? L(...ERRORS[code]) : undefined;
+  };
+  const a11y = (f: BirthField, id: string) =>
+    errors[f] ? { "aria-invalid": true, "aria-describedby": `${id}-error` } : {};
+
+  const zones = Array.from(
+    new Set([
+      ...TIMEZONES,
+      tz,
+      ...((Intl as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.("timeZone") ?? []),
+    ])
+  );
+
+  // A warning, not an error: the entry may still be what the certificate says
+  const timeIssue = date && time && tz ? birthTimeIssue(`${date}T${time}`, tz) : null;
 
   const onPick = (c: CityPick) => {
     setPlace(c.place);
@@ -40,18 +100,23 @@ export function BirthDetailsForm({ existing }: { existing?: StoredProfile }) {
     setTz(c.timezone);
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    const latN = Number(lat);
-    const lonN = Number(lon);
-    if (!name.trim()) return setError("Name is required / नाम आवश्यक है");
-    if (!date || !time) return setError("Date and time are required / तिथि व समय आवश्यक हैं");
-    if (!place.trim() || Number.isNaN(latN) || Number.isNaN(lonN) || (latN === 0 && lonN === 0)) {
-      return setError("Pick a birth place from the list (or enter coordinates) / जन्म स्थान चुनें");
+  const onType = (text: string) => {
+    setPlace(text);
+    // With hand-typed coordinates the text is only the place's name
+    if (!manual) {
+      setLat("");
+      setLon("");
     }
-    if (latN < -90 || latN > 90 || lonN < -180 || lonN > 180) {
-      return setError("Invalid coordinates / अमान्य निर्देशांक");
+  };
+
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSubmitted(true);
+    setSaveFailed(false);
+    const first = Object.keys(validateBirth(values))[0];
+    if (first) {
+      e.currentTarget.querySelector<HTMLElement>(`#birth-${first}`)?.focus();
+      return;
     }
     setBusy(true);
     try {
@@ -62,114 +127,172 @@ export function BirthDetailsForm({ existing }: { existing?: StoredProfile }) {
         gender,
         localDateTime: `${date}T${time}`,
         timezone: tz,
-        latitude: latN,
-        longitude: lonN,
+        latitude: parseCoordinate(lat),
+        longitude: parseCoordinate(lon),
         place: place.trim(),
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
       };
       const id = await db.profiles.put(profile);
+      // Ask the browser not to evict saved kundlis when storage runs low
+      void navigator.storage?.persist?.().catch(() => {});
       router.push(`/kundli/${id}`);
     } catch {
-      setError(t("error"));
+      setSaveFailed(true);
       setBusy(false);
     }
   };
 
-  const inputCls =
-    "w-full rounded-lg border border-(--color-line) bg-(--color-surface) px-3 py-2.5 text-(--color-ink) outline-none focus:border-(--accent)";
-
   return (
-    <form onSubmit={submit} className="card mx-auto max-w-xl space-y-5 p-6">
-      <h1 className="text-xl font-semibold text-(--color-gold-soft)">{t("birthDetails")}</h1>
+    <div className="mx-auto max-w-xl">
+      <PageHeader title={t("birthDetails")} />
+      <form onSubmit={submit} noValidate className="card space-y-5 p-5 sm:p-6">
+        <Field id="birth-name" label={t("fullName")} error={message("name")}>
+          <input
+            id="birth-name"
+            className="field"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={80}
+            autoComplete="off"
+            {...a11y("name", "birth-name")}
+          />
+          <p className="mt-1 text-xs text-(--color-ink-soft)">
+            {L(
+              "A Hindi name works. The name number needs the Latin (English) spelling.",
+              "हिंदी में नाम चलता है। नामांक के लिए अंग्रेज़ी वर्तनी चाहिए।"
+            )}
+          </p>
+        </Field>
 
-      <div>
-        <label className="mb-1 block text-sm text-(--color-ink-soft)">{t("fullName")}</label>
-        <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-      </div>
-
-      <div>
-        <label className="mb-1 block text-sm text-(--color-ink-soft)">{t("gender")}</label>
-        <div className="flex gap-2">
-          {(["male", "female", "other"] as const).map((g) => (
-            <button
-              key={g}
-              type="button"
-              onClick={() => setGender(g)}
-              className={`rounded-lg border px-4 py-2 text-sm transition ${
-                gender === g
-                  ? "accent-bg border-(--accent) text-(--color-ink)"
-                  : "border-(--color-line) text-(--color-ink-soft)"
-              }`}
-            >
-              {t(g)}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="mb-1 block text-sm text-(--color-ink-soft)">{t("birthDate")}</label>
-          <input type="date" className={inputCls} value={date} min="1900-01-01" max="2099-12-31" onChange={(e) => setDate(e.target.value)} />
+          <p className="mb-1 text-sm text-(--color-ink-soft)">{t("gender")}</p>
+          <Segmented
+            label={t("gender")}
+            value={gender}
+            onChange={setGender}
+            options={(["male", "female", "other"] as const).map((g) => ({ value: g, label: t(g) }))}
+          />
         </div>
-        <div>
-          <label className="mb-1 block text-sm text-(--color-ink-soft)">{t("birthTime")}</label>
-          <input type="time" className={inputCls} value={time} onChange={(e) => setTime(e.target.value)} />
-        </div>
-      </div>
-      <p className="text-xs text-(--color-ink-soft)">{t("timeAccuracyNote")}</p>
 
-      <div>
-        <label className="mb-1 block text-sm text-(--color-ink-soft)">{t("birthPlace")}</label>
-        <CitySearch value={place} onPick={onPick} />
-        <button
-          type="button"
-          onClick={() => setManual(!manual)}
-          className="mt-2 text-xs text-(--color-ink-soft) underline"
-        >
-          {t("manualCoords")}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="birth-date" label={t("birthDate")} error={message("date")}>
+            <input
+              id="birth-date"
+              type="date"
+              className="field"
+              value={date}
+              min={MIN_DATE}
+              max={MAX_DATE}
+              onChange={(e) => setDate(e.target.value)}
+              {...a11y("date", "birth-date")}
+            />
+          </Field>
+          <Field id="birth-time" label={t("birthTime")} error={message("time")}>
+            <input
+              id="birth-time"
+              type="time"
+              className="field"
+              value={time}
+              onChange={(e) => setTime(e.target.value)}
+              {...a11y("time", "birth-time")}
+            />
+          </Field>
+        </div>
+        {timeIssue && (
+          <Notice>
+            {timeIssue === "gap"
+              ? L(
+                  "Clocks jumped forward then, so this time did not exist at the birth place. Check the time on the birth record.",
+                  "उस समय घड़ियाँ आगे की गई थीं, इसलिए जन्म स्थान पर यह समय था ही नहीं। जन्म प्रमाण पत्र पर समय जाँचें।"
+                )
+              : L(
+                  "Clocks were set back then, so this time happened twice. The chart may be an hour out; check which one is meant.",
+                  "उस समय घड़ियाँ पीछे की गई थीं, इसलिए यह समय दो बार आया। कुंडली में एक घंटे का अंतर हो सकता है; सही समय की पुष्टि करें।"
+                )}
+          </Notice>
+        )}
+        <p className="text-xs text-(--color-ink-soft)">{t("timeAccuracyNote")}</p>
+
+        <div>
+          <Field id="birth-place" label={t("birthPlace")} error={message("place")}>
+            <CitySearch
+              id="birth-place"
+              value={place}
+              onPick={onPick}
+              onType={onType}
+              picked={!Number.isNaN(parseCoordinate(lat)) && !Number.isNaN(parseCoordinate(lon))}
+              invalid={Boolean(errors.place)}
+              describedBy={errors.place ? "birth-place-error" : undefined}
+            />
+          </Field>
+          <button
+            type="button"
+            onClick={() => setManual(!manual)}
+            aria-expanded={manual}
+            className="mt-1 min-h-11 text-sm text-(--color-ink-soft) underline"
+          >
+            {t("manualCoords")}
+          </button>
+        </div>
+
+        {manual && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="birth-lat" label={t("latitude")} error={message("lat")}>
+              <input
+                id="birth-lat"
+                inputMode="text"
+                className="field"
+                value={lat}
+                onChange={(e) => setLat(e.target.value)}
+                placeholder="28.61"
+                {...a11y("lat", "birth-lat")}
+              />
+            </Field>
+            <Field id="birth-lon" label={t("longitude")} error={message("lon")}>
+              <input
+                id="birth-lon"
+                inputMode="text"
+                className="field"
+                value={lon}
+                onChange={(e) => setLon(e.target.value)}
+                placeholder="77.21"
+                {...a11y("lon", "birth-lon")}
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field id="birth-tz" label={t("timezone")}>
+                <select id="birth-tz" className="field" value={tz} onChange={(e) => setTz(e.target.value)}>
+                  {zones.map((z) => (
+                    <option key={z} value={z}>
+                      {z}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </div>
+        )}
+
+        {lat && lon && !manual && (
+          <p className="text-xs text-(--color-ink-soft)">
+            {place} · {Number(lat).toFixed(2)}°, {Number(lon).toFixed(2)}° · {tz}
+          </p>
+        )}
+
+        {saveFailed && (
+          <Notice tone="error">
+            {L(
+              "The kundli could not be saved. Check that this browser allows storage, then try again.",
+              "कुंडली सहेजी नहीं जा सकी। जाँचें कि ब्राउज़र स्टोरेज की अनुमति देता है, फिर दोबारा प्रयास करें।"
+            )}
+          </Notice>
+        )}
+
+        <button type="submit" disabled={busy} className="btn btn-primary w-full">
+          {busy ? L("Saving…", "सहेजा जा रहा है…") : t("save")}
         </button>
-      </div>
-
-      {manual && (
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <label className="mb-1 block text-xs text-(--color-ink-soft)">{t("latitude")}</label>
-            <input className={inputCls} value={lat} onChange={(e) => setLat(e.target.value)} placeholder="28.61" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-(--color-ink-soft)">{t("longitude")}</label>
-            <input className={inputCls} value={lon} onChange={(e) => setLon(e.target.value)} placeholder="77.21" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-(--color-ink-soft)">{t("timezone")}</label>
-            <select className={inputCls} value={tz} onChange={(e) => setTz(e.target.value)}>
-              {TIMEZONES.map((z) => (
-                <option key={z} value={z}>{z}</option>
-              ))}
-            </select>
-          </div>
-        </div>
-      )}
-
-      {lat && lon && !manual && (
-        <p className="text-xs text-(--color-ink-soft)">
-          {place} · {Number(lat).toFixed(2)}°, {Number(lon).toFixed(2)}° · {tz}
-        </p>
-      )}
-
-      {error && (
-        <p className="rounded-md border border-red-500/40 bg-red-500/10 p-2 text-sm text-red-300">{error}</p>
-      )}
-
-      <button
-        type="submit"
-        disabled={busy}
-        className="w-full rounded-lg bg-(--accent) px-4 py-3 font-medium text-[#14100a] transition hover:brightness-110 disabled:opacity-50"
-      >
-        {busy ? t("loading") : t("save")}
-      </button>
-    </form>
+      </form>
+    </div>
   );
 }

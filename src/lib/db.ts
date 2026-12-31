@@ -31,11 +31,25 @@ export interface AiUsageRecord {
   createdAt: number;
 }
 
+/** A saved AI reading outside the Ask page, reopened without spending quota */
+export interface ReadingRecord {
+  /** e.g. "rashi:12:career:monthly:2026-12-01:en" — see readingKey */
+  key: string;
+  /** profiles this reading is about; deleted along with any of them */
+  profileIds: number[];
+  /** profile.updatedAt values joined; a mismatch means the chart changed since */
+  version: string;
+  answer: string;
+  provider: string;
+  createdAt: number;
+}
+
 const db = new Dexie("kundli-predict") as Dexie & {
   profiles: EntityTable<StoredProfile, "id">;
   qaHistory: EntityTable<QARecord, "id">;
   settings: EntityTable<SettingRecord, "key">;
   aiUsage: EntityTable<AiUsageRecord, "id">;
+  readings: EntityTable<ReadingRecord, "key">;
 };
 
 db.version(1).stores({
@@ -51,7 +65,20 @@ db.version(2).stores({
   aiUsage: "++id, date, createdAt",
 });
 
+db.version(3).stores({
+  readings: "key, *profileIds, createdAt",
+});
+
 export { db };
+
+/** Delete a profile with everything saved about it */
+export async function deleteProfile(id: number): Promise<void> {
+  await db.transaction("rw", db.profiles, db.qaHistory, db.readings, async () => {
+    await db.qaHistory.where("profileId").equals(id).delete();
+    await db.readings.where("profileIds").equals(id).delete();
+    await db.profiles.delete(id);
+  });
+}
 
 export async function getSetting(key: string): Promise<string | undefined> {
   const rec = await db.settings.get(key);
