@@ -1,28 +1,16 @@
 "use client";
 
 // Offline city autocomplete over the bundled GeoNames dataset.
-// Rows: [name, state, countryCode, lat, lon, timezone, population]
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useI18n } from "@/lib/i18n";
-
-export type CityRow = [string, string, string, number, number, string, number];
+import { cityLabel, loadCities, type CityRow } from "@/lib/cities";
 
 export interface CityPick {
   place: string;
   latitude: number;
   longitude: number;
   timezone: string;
-}
-
-let citiesCache: CityRow[] | null = null;
-
-async function loadCities(): Promise<CityRow[]> {
-  if (!citiesCache) {
-    const mod = await import("@/data/cities.json");
-    citiesCache = mod.default as CityRow[];
-  }
-  return citiesCache;
 }
 
 function search(cities: CityRow[], q: string): CityRow[] {
@@ -36,8 +24,6 @@ function search(cities: CityRow[], q: string): CityRow[] {
   }
   return [...starts, ...contains].slice(0, 12);
 }
-
-const labelOf = (c: CityRow) => `${c[0]}${c[1] ? ", " + c[1] : ""}, ${c[2]}`;
 
 export function CitySearch({
   value,
@@ -112,7 +98,7 @@ export function CitySearch({
   const expanded = open && results.length > 0;
 
   const choose = (c: CityRow) => {
-    const label = labelOf(c);
+    const label = cityLabel(c);
     setQuery(label);
     setOpen(false);
     onPick({ place: label, latitude: c[3], longitude: c[4], timezone: c[5] });
@@ -193,7 +179,7 @@ export function CitySearch({
       >
         {results.map((c, i) => (
           <li
-            key={`${labelOf(c)}-${c[3]}-${c[4]}`}
+            key={`${cityLabel(c)}-${c[3]}-${c[4]}`}
             id={`${listId}-${i}`}
             role="option"
             aria-selected={i === active}

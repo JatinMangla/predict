@@ -14,7 +14,8 @@
 // The server figure is re-fetched on three triggers: landing on a screen that
 // shows it, after every 10 AI calls, and once an hour.
 
-import { db, getSetting, setSetting } from "./db";
+import { db } from "./db";
+import { getGeminiKey } from "./geminiKey";
 import { ptDateStr, ptDayStartMs } from "./ptDay";
 import type { Kundli } from "./astro/types";
 import { buildKundliSummary } from "./kundliSummary";
@@ -71,20 +72,13 @@ export interface RemoteQuota {
 }
 
 export async function getAiConfig(): Promise<AiConfig> {
-  const key = await getSetting("geminiKey");
+  const key = await getGeminiKey();
   const remote = await refreshQuota();
   return {
-    geminiKey: key ?? "",
+    geminiKey: key,
     serverClaude: remote.serverClaude,
     serverGemini: remote.serverGemini,
   };
-}
-
-export async function setAiSetting(
-  key: "geminiKey",
-  value: string
-): Promise<void> {
-  await setSetting(key, value);
 }
 
 /** Is any AI provider reachable (server keys or a local Gemini key)? */
@@ -238,6 +232,10 @@ export type AiCallError =
   | "quota-exhausted"
   | "throttled"
   | "unavailable"
+  /** the provider is overloaded; trying again soon should work */
+  | "busy"
+  /** Google refused the Gemini key */
+  | "key-rejected"
   | "failed"
   /** the session expired: the user must sign in again */
   | "signed-out"
@@ -247,8 +245,10 @@ export type AiCallError =
 /** Translation key explaining a failed AI call */
 export function aiErrorKey(
   err: AiCallError
-): "aiQuotaExhausted" | "aiThrottled" | "aiSignedOut" | "aiUnavailable" {
+): "aiQuotaExhausted" | "aiThrottled" | "aiSignedOut" | "aiBusy" | "aiKeyRejected" | "aiUnavailable" {
   if (err === "signed-out") return "aiSignedOut";
+  if (err === "busy") return "aiBusy";
+  if (err === "key-rejected") return "aiKeyRejected";
   if (err === "quota-exhausted") return "aiQuotaExhausted";
   if (err === "throttled") return "aiThrottled";
   return "aiUnavailable";
@@ -296,6 +296,11 @@ async function logUsage(provider: string, usage: unknown): Promise<number> {
   return costUsd;
 }
 
+/** What lies behind a 503 */
+function unavailableError(code: unknown): AiCallError {
+  return code === "key-rejected" ? "key-rejected" : code === "provider-busy" ? "busy" : "unavailable";
+}
+
 /** Make one AI call; usage recorded for the real-quota meter. */
 export async function callAi(
   question: string,
@@ -341,7 +346,8 @@ export async function callAi(
     if (!res.ok || !res.body) {
       if (res.status === 429) return limitError(await res.json().catch(() => null));
       void refreshQuota();
-      return res.status === 503 ? "unavailable" : "failed";
+      if (res.status !== 503) return "failed";
+      return unavailableError((await res.json().catch(() => null))?.error);
     }
 
     // NDJSON stream: {"type":"delta","text"} … then {"type":"done"|"error"}
@@ -385,7 +391,7 @@ export async function callAi(
     }
     const status = Number(final?.status ?? 502);
     if (status === 429) return limitError(final);
-    return status === 503 ? "unavailable" : "failed";
+    return status === 503 ? unavailableError(final?.error) : "failed";
   }
 
   provider = String(final.provider ?? provider);

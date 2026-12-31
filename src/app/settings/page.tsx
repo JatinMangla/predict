@@ -6,9 +6,11 @@ import { Notice, PageHeader, SectionTitle, Segmented, Spinner } from "@/componen
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
 import { getSetting, setSetting } from "@/lib/db";
-import { setAiSetting, fmtCost, fmtDuration, fmtUntil } from "@/lib/aiClient";
+import { fmtCost, fmtDuration, fmtUntil } from "@/lib/aiClient";
 import { useAiQuota } from "@/lib/useAiQuota";
 import type { ImportResult } from "@/lib/backup";
+import { checkGeminiKey, getGeminiKey, setGeminiKey } from "@/lib/geminiKey";
+import { UseMyLocationButton } from "@/components/UseMyLocation";
 import { CitySearch } from "@/components/forms/CitySearch";
 import { useCurrentPlace, setCurrentPlace } from "@/lib/place";
 
@@ -38,8 +40,8 @@ export default function SettingsPage() {
       if (v === "south" || v === "north") setChartStyle(v);
     });
     // Read the stored key once; quota refreshes must not overwrite typing
-    void getSetting("geminiKey").then((v) => {
-      if (!typed.current) setKeyInput(v ?? "");
+    void getGeminiKey().then((v) => {
+      if (!typed.current) setKeyInput(v);
     });
     void loadBackup().then((m) => m.lastBackupAt()).then(setBackupAt).catch(() => setBackupAt(null));
   }, []);
@@ -50,15 +52,32 @@ export default function SettingsPage() {
   };
 
   const saveKey = async (value: string) => {
-    const trimmed = value.trim();
-    await setAiSetting("geminiKey", trimmed);
-    setKeyInput(trimmed);
+    let key: string;
+    try {
+      key = await setGeminiKey(value);
+    } catch {
+      setKeyMessage(L("This browser didn't let the key be saved. Check that site storage is allowed.", "ब्राउज़र ने कुंजी सहेजने नहीं दी। जाँचें कि साइट स्टोरेज की अनुमति है।"));
+      return;
+    }
+    setKeyInput(key);
     typed.current = false;
-    setKeyMessage(
-      trimmed
-        ? L("Key saved in this browser.", "कुंजी इस ब्राउज़र में सहेजी गई।")
-        : L("Key removed.", "कुंजी हटाई गई।")
-    );
+    if (key) {
+      setKeyMessage(L("Key saved. Checking it with Google…", "कुंजी सहेजी गई। Google से जाँच हो रही है…"));
+      const result = await checkGeminiKey(key);
+      setKeyMessage(
+        {
+          ok: L("Key saved, and Google accepts it. Readings will use it.", "कुंजी सहेजी गई और Google ने इसे स्वीकार किया। फलादेश में इसी का उपयोग होगा।"),
+          rejected: L(
+            "Key saved, but Google refused it. Copy the whole key again from aistudio.google.com/apikey, or create a new one.",
+            "कुंजी सहेजी गई, पर Google ने इसे अस्वीकार किया। aistudio.google.com/apikey से पूरी कुंजी फिर कॉपी करें या नई बनाएँ।"
+          ),
+          "signed-out": L("Key saved. Sign in again to check it.", "कुंजी सहेजी गई। जाँचने के लिए फिर साइन इन करें।"),
+          unknown: L("Key saved. Google couldn't be reached to check it.", "कुंजी सहेजी गई। जाँच के लिए Google से संपर्क नहीं हो सका।"),
+        }[result]
+      );
+    } else {
+      setKeyMessage(L("Key removed.", "कुंजी हटाई गई।"));
+    }
     // A different key means a different quota — re-read the figures
     await refresh();
   };
@@ -197,10 +216,13 @@ export default function SettingsPage() {
           <SectionTitle>{L("Where you are now", "आप अभी कहाँ हैं")}</SectionTitle>
           <label htmlFor="current-place" className={`mb-2 block ${soft}`}>
             {L(
-              "Rahu Kaal, Abhijit, choghadiya, panchang and day scores follow local sunrise, so choose the city you live in now, not your birth place.",
+              "Rahu Kaal, Abhijit, choghadiya, panchang and day scores follow local sunrise, so use your location or choose the city you are in now, not your birth place.",
               "राहु काल, अभिजीत, चौघड़िया, पंचांग और दिन-फल स्थानीय सूर्योदय से बनते हैं, इसलिए जन्म स्थान नहीं, अपना वर्तमान शहर चुनें।"
             )}
           </label>
+          <div className="mb-3">
+            <UseMyLocationButton />
+          </div>
           <CitySearch id="current-place" value={here?.place ?? ""} onPick={(c) => void setCurrentPlace(c)} />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <p className={soft}>

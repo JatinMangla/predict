@@ -11,6 +11,7 @@ import { z } from "zod";
 import { BodySchema, ChartSchema } from "@/lib/aiSchema";
 import Anthropic from "@anthropic-ai/sdk";
 import { auth, isAllowedEmail } from "@/auth";
+import { firstResponding, GEMINI_API, GEMINI_ATTEMPTS, isKeyRefusal, looksLikeKey } from "@/lib/geminiApi";
 import {
   geminiKeyId,
   quotaSnapshot,
@@ -354,17 +355,14 @@ type GeminiQuotaHit = {
 
 async function askGemini(
   body: z.infer<typeof BodySchema>,
-  clientKey: string | null,
+  key: string,
+  fromServer: boolean,
   emit: Emit,
   client: AbortSignal,
   deadline: number
-): Promise<Reading | GeminiQuotaHit | null> {
-  // Server key first; otherwise the user's own free-tier key sent from the
-  // browser (stored only client-side).
-  const serverKey = process.env.GEMINI_API_KEY;
-  const key = serverKey || clientKey;
-  if (!key || client.aborted) return null;
-  const keyId = geminiKeyId(key, Boolean(serverKey));
+): Promise<Reading | GeminiQuotaHit | { kind: "key-rejected" | "busy" } | null> {
+  if (client.aborted) return null;
+  const keyId = geminiKeyId(key, fromServer);
   let text = "";
   let finishReason: string | null = null;
   let usageMeta: { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
@@ -400,30 +398,34 @@ async function askGemini(
   };
 
   try {
-    const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse",
-      {
+    const payload = JSON.stringify({
+      system_instruction: {
+        parts: [{ text: systemFor(body) }],
+      },
+      contents: [{ parts: [{ text: buildPrompt(body) }] }],
+      generationConfig: {
+        maxOutputTokens: 8192,
+        // Let the model reason deeply before writing the reading
+        thinkingConfig: { thinkingBudget: 3072 },
+      },
+    });
+    const res = await firstResponding(GEMINI_ATTEMPTS, client, deadline, (model, signal) =>
+      fetch(`${GEMINI_API}/${model}:streamGenerateContent?alt=sse`, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-goog-api-key": key,
-        },
-        body: JSON.stringify({
-          system_instruction: {
-            parts: [{ text: systemFor(body) }],
-          },
-          contents: [{ parts: [{ text: buildPrompt(body) }] }],
-          generationConfig: {
-            maxOutputTokens: 8192,
-            // Let the model reason deeply before writing the reading
-            thinkingConfig: { thinkingBudget: 3072 },
-          },
-        }),
-        signal: AbortSignal.any([client, AbortSignal.timeout(Math.max(1, deadline - Date.now()))]),
-      }
+        headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: payload,
+        signal,
+      })
     );
-    // The request reached Google, so it counts against the free tier whatever
-    // the status turns out to be.
+    if (!res) {
+      console.error("Gemini: every model is overloaded");
+      return client.aborted ? null : { kind: "busy" };
+    }
+    if (!res.ok && res.status !== 429) {
+      const refused = isKeyRefusal(res.status, await res.text().catch(() => ""));
+      console.error(`Gemini ${res.status}${refused ? ` (${fromServer ? "server" : "browser"} key refused)` : ""}`);
+      return refused ? { kind: "key-rejected" } : null;
+    }
     recordGeminiCall(keyId);
     if (res.status === 429) {
       // Google's real quota signal — the body names the enforced limit
@@ -431,10 +433,7 @@ async function askGemini(
       const { scope, retryAfterMs } = recordGeminiQuotaError(keyId, errBody);
       return { kind: "quota", scope, retryAfterMs };
     }
-    if (!res.ok || !res.body) {
-      console.error(`Gemini ${res.status}`);
-      return null;
-    }
+    if (!res.body) return null;
     recordGeminiSuccess(keyId);
 
     // Server-sent events: one JSON chunk per "data:" line
@@ -472,12 +471,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "invalid-request" }, { status: 400 });
   }
 
-  // Optional user-supplied free Gemini key (kept in their browser only).
-  // Accepts both classic "AIza…" keys and the newer "AQ."-prefixed format.
-  const rawClientKey = req.headers.get("x-gemini-key") ?? "";
-  const clientKey = /^[A-Za-z0-9._-]{20,100}$/.test(rawClientKey)
-    ? rawClientKey
-    : null;
+  // The user's own key (kept in their browser) goes first: they chose it, and
+  // it must work even when the server's key does not. The server's is the backup.
+  const clientKey = req.headers.get("x-gemini-key")?.trim() ?? "";
+  const serverKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+  const geminiKeys = [
+    ...(looksLikeKey(clientKey) && clientKey !== serverKey ? [{ key: clientKey, fromServer: false }] : []),
+    ...(serverKey ? [{ key: serverKey, fromServer: true }] : []),
+  ];
 
   // Aborted when the browser goes away, so the provider stops writing
   const gone = new AbortController();
@@ -500,21 +501,30 @@ export async function POST(req: Request) {
     });
     const claude = await askClaude(body, emit, gone.signal, deadline);
     if (claude) return done("claude", claude);
-    const gemini = await askGemini(body, clientKey, emit, gone.signal, deadline);
-    if (gemini && "kind" in gemini) {
+    let quotaHit: GeminiQuotaHit | null = null;
+    let busy = false;
+    // A malformed key never reaches Google, but it is refused all the same
+    let refused = clientKey !== "" && !looksLikeKey(clientKey);
+    for (const { key, fromServer } of geminiKeys) {
+      const r = await askGemini(body, key, fromServer, emit, gone.signal, deadline);
+      if (r && !("kind" in r)) return done("gemini", r);
+      if (r?.kind === "quota") quotaHit ??= r;
+      if (r?.kind === "key-rejected") refused = true;
+      if (r?.kind === "busy") busy = true;
+    }
+    if (quotaHit) {
       // Google's own quota signal — a per-minute burst clears by itself, a
       // per-day exhaustion lasts until midnight US-Pacific.
       return {
         status: 429,
         payload: {
-          error: gemini.scope === "minute" ? "provider-throttled" : "provider-quota",
-          retryAfterMs: gemini.retryAfterMs,
+          error: quotaHit.scope === "minute" ? "provider-throttled" : "provider-quota",
+          retryAfterMs: quotaHit.retryAfterMs,
           quota: quotaSnapshot(),
         },
       };
     }
-    if (gemini) return done("gemini", gemini);
-    return { status: 503, payload: { error: "no-ai-available" } };
+    return { status: 503, payload: { error: busy ? "provider-busy" : refused ? "key-rejected" : "no-ai-available" } };
   };
 
   if (!body.stream) {

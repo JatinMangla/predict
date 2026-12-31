@@ -13,6 +13,8 @@ export interface Place {
   latitude: number;
   longitude: number;
   timezone: string;
+  /** "device" when found by geolocation, so it may be refreshed */
+  source?: "device";
 }
 
 const KEY = "currentPlace";

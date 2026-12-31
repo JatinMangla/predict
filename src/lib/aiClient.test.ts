@@ -8,8 +8,6 @@ vi.mock("./db", () => ({
       where: () => ({ above: () => ({ toArray: async () => [] }) }),
     },
   },
-  getSetting: async () => undefined,
-  setSetting: async () => {},
 }));
 vi.mock("./kundliSummary", () => ({ buildKundliSummary: () => ({}) }));
 
@@ -67,6 +65,16 @@ describe("callAi", () => {
     expect(await ask()).toBe("quota-exhausted");
     serve(() => json({ error: "something-else" }, 429));
     expect(await ask()).toBe("throttled");
+  });
+
+  it("says when Google refused the key, streamed or not", async () => {
+    serve(() => ndjson([{ type: "error", status: 503, error: "key-rejected" }]));
+    expect(await ask()).toBe("key-rejected");
+    serve(() => json({ error: "key-rejected" }, 503));
+    expect(await ask()).toBe("key-rejected");
+    serve(() => ndjson([{ type: "error", status: 503, error: "provider-busy" }]));
+    expect(await ask()).toBe("busy");
+    expect(aiErrorKey("key-rejected")).toBe("aiKeyRejected");
   });
 
   it("returns aborted when the signal is cancelled mid-answer", async () => {

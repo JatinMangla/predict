@@ -28,11 +28,11 @@ All astronomy runs **in the browser, offline**. The AI (Claude, falling back to 
 - Every finished reading is saved on the device and reopens without spending quota. A reading can be stopped at any time.
 - The prompt carries the full chart: D1 with degrees and nakshatras, house lords, D9/D10, SAV, running and upcoming dashas, Yogini dasha, chara karakas, Sade Sati dates, transits judged from the lagna, and numerology.
 - Modes: open question, life-area reading, date-and-time plan, "verify someone else's forecast against my chart", and match.
-- Provider order: **Claude Opus 5.5** (adaptive thinking, server-side refusal fallback) → **Gemini Flash** free tier. There is a real quota meter for Gemini's free limit.
+- Provider order: **Claude Opus 5.5** (adaptive thinking, server-side refusal fallback) → **Gemini Flash** free tier, moving to backup Flash models when Google's are overloaded. There is a real quota meter for Gemini's free limit.
 
 ## Location
 
-Timings depend on local sunrise. Set **Settings → Where you are now** so Rahu Kaal, choghadiya, panchang and day scores use the city you live in; the birth place drives only the natal chart.
+Timings depend on local sunrise. The Today screen offers to use your device's location (named from the bundled city list; coordinates are not sent to a lookup service), or pick a city in **Settings → Where you are now**, so Rahu Kaal, choghadiya, panchang and day scores use the city you live in; the birth place drives only the natal chart.
 
 ## Your data
 
@@ -71,7 +71,7 @@ npm test                     # engine test suite
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | ✅ | Google OAuth credentials |
 | `ALLOWED_EMAIL` | — | The only email allowed to sign in |
 | `ANTHROPIC_API_KEY` | optional | Claude readings |
-| `GEMINI_API_KEY` | optional | Gemini free-tier readings (a key can also be stored per browser in Settings) |
+| `GEMINI_API_KEY` | optional | Gemini free-tier readings (a key saved in Settings is kept in that browser's local storage and is used before this one) |
 
 Google OAuth: create a Web OAuth client, add `http://localhost:3000/api/auth/callback/google` and `https://YOUR-APP.vercel.app/api/auth/callback/google` as redirect URIs, and keep the consent screen in *Testing* with only your account as a test user.
 

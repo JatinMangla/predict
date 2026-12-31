@@ -24,6 +24,20 @@ export function AiErrorNotice({ error, onRetry }: { error: AiCallError; onRetry?
       </Notice>
     );
   }
+  if (error === "key-rejected") {
+    return (
+      <Notice
+        tone="error"
+        action={
+          <Link href="/settings" className="btn min-h-11!">
+            {t("settings")}
+          </Link>
+        }
+      >
+        {t(aiErrorKey(error))}
+      </Notice>
+    );
+  }
   return (
     <Notice
       tone="error"

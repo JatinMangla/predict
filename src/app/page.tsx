@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { useI18n, type Lang } from "@/lib/i18n";
 import { AppShell } from "@/components/AppShell";
 import { DayRibbon, type VedicDay } from "@/components/DayRibbon";
+import { LocationAsk } from "@/components/UseMyLocation";
 import { MoonPhase } from "@/components/MoonPhase";
 import { useCurrentPlace } from "@/lib/place";
 import { getKundli } from "@/lib/kundliCache";
@@ -161,6 +162,7 @@ export default function TodayPage() {
 
   return (
     <AppShell>
+      {here !== undefined && <LocationAsk here={here} />}
       <section className="card mb-8 p-5 sm:p-7" aria-busy={!ready || !sky}>
         {ready && sky && now !== null ? (
           <div className="grid gap-7 lg:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] lg:gap-10">
