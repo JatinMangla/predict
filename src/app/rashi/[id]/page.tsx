@@ -19,7 +19,7 @@ import { useTask } from "@/components/ai/useTask";
 import { useKundli } from "@/lib/useKundli";
 import { useI18n } from "@/lib/i18n";
 import { callAi, type AiConfig } from "@/lib/aiClient";
-import { dayWindowsTask, type Where } from "@/lib/astroTasks";
+import { dayWindowsTask, funnelTask, type Where } from "@/lib/astroTasks";
 import { placeOrFallback, useCurrentPlace } from "@/lib/place";
 import { readingKey, readingVersion, textHash } from "@/lib/readings";
 import { bestDays, cautionDays, type FavourableWindow } from "@/lib/astro/favourableWindows";
@@ -28,6 +28,10 @@ import { HOUSE_KEYWORDS, PLANET_TONE_KEYWORDS } from "@/lib/interpret/kb/transit
 import type { CategoryDef } from "@/lib/interpret/categories";
 import { SIGN_LORDS } from "@/lib/astro/constants";
 import type { Kundli, PlanetId, StoredProfile } from "@/lib/astro/types";
+import { addCivilDays, zoneName } from "@/lib/astro/civil";
+import { areaOutlook } from "@/lib/astro/outlook";
+import { rashiEvidence } from "@/lib/rashiEvidence";
+import { OutlookCard } from "@/components/ai/OutlookCard";
 import { ordinal } from "@/lib/interpret/kb/core";
 import { fmtDate, fmtDegInSign, fmtTime, nakshatraName, planetName, signName } from "@/lib/format";
 
@@ -102,18 +106,37 @@ function Rashi({
   }, [windows.data, period]);
 
   const isSchedule = period === "daily" || period === "weekly";
-  const areaHeader = `Primary houses: ${category.houses.join(", ")}. Karakas: ${category.karakas.join(", ")}. Varga: ${category.varga}.`;
+
+  // The same five-step calculation as Precision Timing, for this area
+  const funnelJob = useCallback(
+    () => funnelTask(kundli, category.houses, category.karakas, { kind: period, fromMs, days }, where),
+    [kundli, category, period, fromMs, days, where]
+  );
+  const funnel = useTask(funnelJob);
+  const toMs = useMemo(
+    () => addCivilDays(fromMs, days, zoneName(where.timezone)),
+    [fromMs, days, where.timezone]
+  );
+  const outlook = useMemo(
+    () => funnel.data && areaOutlook(kundli, category, funnel.data, toMs),
+    [kundli, category, funnel.data, toMs]
+  );
 
   const request = (cfg: AiConfig, io: StreamIo) => {
-    const question = isSchedule
-      ? `Life area: ${category.label.en} (${category.scope.en}).\n` +
-        `Make the date-and-time action plan for ${scopeLabel}.\n` +
-        `${areaHeader}\n\nPRE-COMPUTED WINDOWS (use these exact dates and times):\n${windowTable(list!, where.timezone)}`
-      : `Life area: ${category.label.en} (${category.scope.en}). Timeframe: ${scopeLabel}.\n` +
-        `${areaHeader}\nGive the personal reading for THIS native only — no sign-level generalisation.`;
-    return callAi(question, kundli, lang, cfg, isSchedule ? "schedule" : "rashi", {
+    const evidence = rashiEvidence(kundli, category, funnel.data!, outlook!, toMs, where.timezone);
+    const area = `Life area: ${category.label.en} (${category.scope.en}).`;
+    // The best and worst of the scanned days, so a long reading can name dates
+    const table = isSchedule ? list! : [...bestDays(list!, 6), ...cautionDays(list!, 4)];
+    const question =
+      `${area}\n` +
+      (isSchedule ? `Make the date-and-time action plan for ${scopeLabel}.\n\n` : `Give the reading for ${scopeLabel}.\n\n`) +
+      `${evidence}\n\n` +
+      `${isSchedule ? "PRE-COMPUTED WINDOWS" : "BEST AND WORST DAYS"} (use these exact dates and times):\n${windowTable(table, where.timezone)}`;
+    return callAi(question.slice(0, 8000), kundli, lang, cfg, isSchedule ? "schedule" : "rashi", {
       ...io,
       currentPlace: here?.place,
+      // dashas and transits as they stand in the chosen period
+      atMs: Math.max(fromMs, Math.min(Date.now(), toMs - 1)),
     });
   };
 
@@ -128,27 +151,35 @@ function Rashi({
         />
         <ReadingControls choice={choice} areaLabel={L("Life area", "जीवन क्षेत्र")} />
 
+        {outlook ? (
+          <OutlookCard outlook={outlook} title={`${areaName}: ${t(period)}`} timezone={isSchedule ? undefined : where.timezone} />
+        ) : (
+          <section className="card p-4 sm:p-5">
+            <TaskStatus error={funnel.error} onRetry={funnel.retry} />
+          </section>
+        )}
+
         {!list ? (
           <section className="card p-4 sm:p-5">
             <TaskStatus error={windows.error} onRetry={windows.retry} />
           </section>
         ) : isSchedule ? (
-          <DayList title={`${areaName}: ${t(period)}`} list={list} timezone={where.timezone} />
+          <DayList title={L("Day by day", "दिन-प्रतिदिन")} list={list} timezone={where.timezone} />
         ) : (
           <>
-            <DayList title={`${areaName}: ${L("best dates", "शुभ तिथियाँ")}`} list={bestDays(list, period === "yearly" ? 10 : 6)} timezone={where.timezone} />
+            <DayList title={L("Best dates", "शुभ तिथियाँ")} list={bestDays(list, period === "yearly" ? 10 : 6)} timezone={where.timezone} />
             <DayList title={L("Dates to avoid", "टालने योग्य तिथियाँ")} list={cautionDays(list, 5)} timezone={where.timezone} />
           </>
         )}
 
         <AiReading
-          subject={readingKey("rashi", profileId, category.key, period, anchor, where.timezone, lang)}
+          subject={readingKey("rashi", profileId, category.key, period, anchor, where.timezone, lang, "2")}
           version={version}
           profileIds={[profileId]}
           title={isSchedule ? t("timeWisePlan") : t("personalReading")}
           buttonLabel={L("Get AI reading", "AI फलादेश लें")}
           request={request}
-          disabled={isSchedule && !list?.length}
+          disabled={!list?.length || !outlook}
         />
 
         <ChartFactors kundli={kundli} category={category} />

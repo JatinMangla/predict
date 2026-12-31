@@ -3,6 +3,9 @@
 
 import { describe, it, expect } from "vitest";
 import { ChartSchema, BodySchema } from "./aiSchema";
+import { dayPlan } from "./astro/dayPlan";
+import { buildMonthCalendar } from "./astro/hinduCalendar";
+import { dayPlanQuestion } from "./dayPlanQuestion";
 import { buildKundliSummary } from "./kundliSummary";
 import { computeKundli } from "./astro/kundli";
 
@@ -32,6 +35,13 @@ describe("AI request contract", () => {
         stream: true,
       });
       expect(body.success).toBe(true);
+      // the day plan reads the chart on any date the calendar can show
+      for (const at of [Date.UTC(1950, 0, 1), Date.UTC(2090, 5, 1)]) {
+        expect(ChartSchema.safeParse(buildKundliSummary(k, "X", at)).success).toBe(true);
+      }
+      const day = buildMonthCalendar(2027, 0, b.latitude, b.longitude, b.timezone)[5];
+      const question = dayPlanQuestion(k, day, dayPlan(day, day.sunriseMs! + 86400_000)!, { place: "X", timezone: b.timezone });
+      expect(BodySchema.safeParse({ question, lang: "hi", mode: "dayplan", kundli: summary }).error).toBeUndefined();
     });
   }
 });

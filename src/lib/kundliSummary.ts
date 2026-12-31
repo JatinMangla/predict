@@ -26,8 +26,9 @@ function fmtPeriod(startMs: number, endMs: number): string {
   return `${s} to ${e}`;
 }
 
-export function buildKundliSummary(kundli: Kundli, currentPlace?: string) {
-  const now = Date.now();
+/** `atMs` is the moment the dashas and transits are read for (default: now) */
+export function buildKundliSummary(kundli: Kundli, currentPlace?: string, atMs?: number) {
+  const now = atMs ?? Date.now();
   const chain = activeDashas(kundli.dasha, now);
   const dashaStr = chain
     .map((p, i) => {
@@ -109,9 +110,8 @@ export function buildKundliSummary(kundli: Kundli, currentPlace?: string) {
   const nameNumber = compound ? `Chaldean name number ${compound}/${reduceNumber(compound)}, ` : "";
   const numerology = `Moolank ${n.birthdayNumber}, Bhagyank ${n.lifePathNumber}, ${nameNumber}personal year ${n.personalYear}`;
 
-  const age = Math.floor(
-    (now - kundli.utcMs) / (365.25 * 86400 * 1000)
-  );
+  // A date before birth can be picked in the calendar
+  const age = Math.max(0, Math.floor((now - kundli.utcMs) / (365.25 * 86400 * 1000)));
 
   return {
     lagna: `${SIGN_NAMES[kundli.lagna.sign].en} ${fmtDegInSign(kundli.lagna.degInSign)} (${NAKSHATRA_NAMES[kundli.lagna.nakshatra].en})`,

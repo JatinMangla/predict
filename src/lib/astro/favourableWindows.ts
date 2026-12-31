@@ -11,7 +11,7 @@
 // Times come from the day's real sunrise/sunset, so they are exact.
 
 import type { Kundli, PlanetId } from "./types";
-import {
+import { clearAbhijit,
   buildMonthCalendar,
   dayTimings,
   TARABALA9,
@@ -53,7 +53,7 @@ export interface FavourableWindow {
   /** 0–100 personal score for the day */
   score: number;
   rating: "excellent" | "good" | "mixed" | "avoid";
-  /** best acting window (Abhijit muhurta) */
+  /** best acting window (Abhijit muhurta, clear of Rahu Kaal) */
   bestFrom?: number;
   bestTo?: number;
   /** window to avoid (Rahu Kaal) */
@@ -117,6 +117,7 @@ function scoreDay(
     score >= 76 ? "excellent" : score >= 60 ? "good" : score >= 42 ? "mixed" : "avoid";
 
   const tm = dayTimings(day);
+  const best = clearAbhijit(tm.abhijit, [tm.rahuKaal]);
   return {
     dayStartMs: day.dayStartMs,
     date: day.date,
@@ -131,8 +132,8 @@ function scoreDay(
     dashaSupports,
     score,
     rating,
-    bestFrom: tm.abhijit?.[0],
-    bestTo: tm.abhijit?.[1],
+    bestFrom: best?.[0],
+    bestTo: best?.[1],
     avoidFrom: tm.rahuKaal?.[0],
     avoidTo: tm.rahuKaal?.[1],
     festivals: day.festivals,

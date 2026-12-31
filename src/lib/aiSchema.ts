@@ -62,9 +62,10 @@ export const BodySchema = z.object({
   /**
    * "rashi"  = personal life-area reading for THIS chart only
    * "verify" = check someone else's prediction claim-by-claim against THIS chart
+   * "dayplan" = what to do and avoid on one date, from its computed hours
    * "match"  = compatibility of THIS chart with `partner`
    */
-  mode: z.enum(["standard", "rashi", "verify", "schedule", "match"]).optional(),
+  mode: z.enum(["standard", "rashi", "verify", "schedule", "match", "dayplan"]).optional(),
   kundli: ChartSchema,
   /** the other chart for "match" mode */
   partner: ChartSchema.optional(),

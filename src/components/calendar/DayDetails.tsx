@@ -22,6 +22,7 @@ import type { Kundli } from "@/lib/astro/types";
 import type { Place } from "@/lib/place";
 import { useI18n } from "@/lib/i18n";
 import { nakshatraName, planetName, tithiName } from "@/lib/format";
+import { DayGuide } from "./DayGuide";
 import { DAY_MS, fmtClockOn, fmtYmd, isoDate, type Ymd } from "./dates";
 import { QUALITY_TEXT, QualityMark, qualityLabel } from "./QualityMark";
 
@@ -145,6 +146,15 @@ export function DayDetails({
           </p>
         </section>
       )}
+
+      <DayGuide
+        date={date}
+        info={info}
+        place={place}
+        nextSunrise={sky.nextSunrise}
+        now={now}
+        profileId={personal?.profileId}
+      />
 
       <section>
         <h3 className={H3}>{L("Panchang at sunrise", "सूर्योदय पर पंचांग")}</h3>

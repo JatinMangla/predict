@@ -231,6 +231,25 @@ export function dayTimings(day: CalendarDayInfo): DayTimings {
   };
 }
 
+/**
+ * The part of Abhijit outside the given blocked windows: on Fridays Rahu Kaal
+ * runs into it. Null when there is none, or under 10 minutes are left.
+ */
+export function clearAbhijit(
+  abhijit: [number, number] | null | undefined,
+  blocks: ([number, number] | undefined)[]
+): [number, number] | null {
+  if (!abhijit) return null;
+  let [start, end] = abhijit;
+  for (const b of blocks) {
+    if (!b || b[1] <= start || b[0] >= end) continue;
+    // keep the longer side
+    if (b[0] - start > end - b[1]) end = b[0];
+    else start = b[1];
+  }
+  return end - start >= 10 * 60_000 ? [start, end] : null;
+}
+
 // ── Personal (kundli-based) day quality ─────────────────────────────
 
 export const TARABALA9: {

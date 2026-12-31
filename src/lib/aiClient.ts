@@ -261,7 +261,7 @@ export function aiErrorKey(
   return "aiUnavailable";
 }
 
-export type AiMode = "standard" | "rashi" | "verify" | "schedule" | "match";
+export type AiMode = "standard" | "rashi" | "verify" | "schedule" | "match" | "dayplan";
 
 export interface AiCallOptions {
   /** receives each chunk of the answer as it is written */
@@ -274,6 +274,8 @@ export interface AiCallOptions {
   partner?: Kundli;
   /** where the native lives now, named in the context */
   currentPlace?: string;
+  /** read dashas and transits for this moment instead of now */
+  atMs?: number;
 }
 
 type StreamMessage = { type: string; text?: string } & Record<string, unknown>;
@@ -350,7 +352,7 @@ export async function callAi(
     if (cfg.geminiKey) headers["x-gemini-key"] = cfg.geminiKey;
 
     charts = {
-      kundli: buildKundliSummary(kundli, opts.currentPlace),
+      kundli: buildKundliSummary(kundli, opts.currentPlace, opts.atMs),
       ...(opts.partner ? { partner: buildKundliSummary(opts.partner) } : {}),
     };
     const res = await fetch("/api/ask-ai", {

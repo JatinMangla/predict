@@ -33,6 +33,20 @@ const kundliB = computeKundli({
   place: "Mumbai",
 });
 
+describe("best time of the day", () => {
+  it("never runs into Rahu Kaal, on any day of a year", () => {
+    const year = personalDayWindows(kundliA, [10], ["Saturn"], Date.UTC(2027, 0, 1), 365, TZ);
+    for (const w of year) {
+      if (w.bestFrom === undefined) continue;
+      expect(w.bestFrom >= w.avoidTo! || w.bestTo! <= w.avoidFrom!).toBe(true);
+    }
+    // Fridays keep the clear half instead of losing it
+    const fridays = year.filter((w) => new Date(w.dayStartMs + 12 * 3600_000).getUTCDay() === 5);
+    expect(fridays.length).toBeGreaterThan(50);
+    expect(fridays.every((w) => w.bestFrom === w.avoidTo)).toBe(true);
+  });
+});
+
 describe("day range boundaries", () => {
   /** local midnight for a yyyy-mm-dd, matching what the pickers produce */
   const localMidnight = (y: number, m: number, d: number) =>
