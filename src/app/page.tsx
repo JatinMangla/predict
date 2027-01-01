@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { useI18n, type Lang } from "@/lib/i18n";
 import { AppShell } from "@/components/AppShell";
 import { DayRibbon, type VedicDay } from "@/components/DayRibbon";
+import { DeleteProfile } from "@/components/DeleteProfile";
 import { LocationAsk } from "@/components/UseMyLocation";
 import { MoonPhase } from "@/components/MoonPhase";
 import { useCurrentPlace } from "@/lib/place";
@@ -117,7 +118,7 @@ function ProfileCard({ p, moonLon, now, lang }: { p: StoredProfile; moonLon: num
           {L("This chart can't be computed. Edit the birth details.", "यह कुंडली नहीं बन सकी। जन्म विवरण सुधारें।")}
         </p>
       )}
-      <div className="relative z-10 mt-4 flex gap-2">
+      <div className="relative z-10 mt-4 flex flex-wrap gap-2">
         <Link href={day ? `/ask/${p.id}` : `/edit/${p.id}`} className="btn">
           {day ? L("Ask a question", "प्रश्न पूछें") : L("Edit", "संपादित करें")}
         </Link>
@@ -126,6 +127,7 @@ function ProfileCard({ p, moonLon, now, lang }: { p: StoredProfile; moonLon: num
             {L("Daily guide", "दैनिक मार्गदर्शन")}
           </Link>
         )}
+        <DeleteProfile id={p.id!} name={p.name} />
       </div>
     </li>
   );
