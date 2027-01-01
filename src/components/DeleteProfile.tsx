@@ -21,7 +21,8 @@ export function DeleteProfile({ id, name, onDeleted }: { id: number; name: strin
 
   const ask = async () => {
     const count = async () =>
-      (await db.qaHistory.where("profileId").equals(id).count()) + (await db.readings.where("profileIds").equals(id).count());
+      (await db.qaHistory.where("profileId").equals(id).count()) + (await db.readings.where("profileIds").equals(id).count()) +
+      (await db.predictions.where("profileId").equals(id).count());
     setSaved(await count().catch(() => null));
     setState("confirm");
   };
@@ -50,8 +51,8 @@ export function DeleteProfile({ id, name, onDeleted }: { id: number; name: strin
           ? L("It could not be deleted. Try again.", "हटाया नहीं जा सका। दोबारा प्रयास करें।")
           : saved
             ? L(
-                `This also deletes ${saved} saved ${saved === 1 ? "answer or reading" : "answers and readings"}. It can't be undone.`,
-                `इसके साथ ${saved} सहेजे उत्तर और फलादेश भी हटेंगे। इसे वापस नहीं लाया जा सकता।`
+                `This also deletes ${saved} saved ${saved === 1 ? "answer, reading or prediction" : "answers, readings and predictions"}. It can't be undone.`,
+                `इसके साथ ${saved} सहेजे उत्तर, फलादेश और भविष्यवाणियाँ भी हटेंगे। इसे वापस नहीं लाया जा सकता।`
               )
             : L("It can't be undone.", "इसे वापस नहीं लाया जा सकता।")}
       </p>

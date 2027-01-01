@@ -55,6 +55,9 @@ export function chartBlock(k: Chart, title = "NATIVE"): string {
           .filter(Boolean)
           .join("\n")}`
       : "",
+    k.shadbala
+      ? `=== SHADBALA (strength as a share of the classical minimum; under 100% the planet struggles to deliver) ===\n${k.shadbala}`
+      : "",
     k.numerology ? `=== NUMEROLOGY ===\n${k.numerology}` : "",
     k.currentPlace ? `Lives now in: ${k.currentPlace}` : "",
   ]

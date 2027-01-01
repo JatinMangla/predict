@@ -148,8 +148,14 @@ describe("Adhika masa (2026 has Adhika Jyeshtha, 17 May – 15 Jun)", () => {
     expect(LUNAR_MONTHS[jul.find((x) => x.day === 20)!.lunarMonth].en).toBe("Ashadha");
   });
 
-  it("keeps no festivals inside the Adhika month", () => {
-    expect(all.filter((d) => d.adhika && d.festivals.length > 0)).toEqual([]);
+  // Ganga Dussehra is the exception: Drik Panchang keeps it in an Adhika
+  // Jyeshtha (25 May 2026) and not again in the Nija month.
+  it("keeps only Ganga Dussehra inside the Adhika month", () => {
+    const inside = all
+      .filter((d) => d.adhika && d.festivals.length > 0)
+      .map((d) => [d.date, ...d.festivals.map((f) => f.en)]);
+    expect(inside).toEqual([["2026-05-25", "Ganga Dussehra"]]);
+    expect(daysOf("Ganga Dussehra").map((d) => d.date)).toEqual(["2026-05-25"]);
   });
 
   it("puts Vat Purnima on 29 Jun and Guru Purnima once, on 29 Jul", () => {
@@ -235,4 +241,72 @@ describe("Sankranti is dated by the ingress", () => {
     for (let m = 0; m < 12; m++) all.push(...buildMonthCalendar(2026, m, DELHI.lat, DELHI.lon, DELHI.tz));
     expect(all.filter((d) => d.sankrantiSign !== undefined)).toHaveLength(12);
   });
+});
+
+// Confirmed on 1 Jan 2027 against Drik Panchang's New Delhi yearly calendar,
+// drikpanchang.com/calendars/hindu/hinducalendar.html?year=Y&geoname-id=1261481
+// for Y = 2024…2030. Holika Dahan 2026 was also checked on its timings page
+// (festivals-holika-dahan-timings.html), and the Mesha Sankranti 2024 rule on
+// sankranti/mesha-sankranti-date-time.html. Columns are MM-DD for 2024…2030.
+const DRIK_DELHI: Record<string, string> = {
+  "Holika Dahan": "03-24 03-13 03-03 03-21 03-10 02-28 03-19",
+  "Holi (": "03-25 03-14 03-04 03-22 03-11 03-01 03-20",
+  Dhanteras: "10-29 10-18 11-06 10-27 10-15 11-04 10-24",
+  "Raksha Bandhan": "08-19 08-09 08-28 08-17 08-05 08-23 08-13",
+  Diwali: "11-01 10-20 11-08 10-29 10-17 11-05 10-26",
+  Govardhan: "11-02 10-22 11-10 10-30 10-18 11-06 10-27",
+  "Bhai Dooj": "11-03 10-23 11-11 10-31 10-19 11-07 10-28",
+  Dussehra: "10-12 10-02 10-20 10-09 09-27 10-16 10-06",
+  "Ganesh Chaturthi": "09-07 08-27 09-14 09-04 08-23 09-11 09-01",
+  "Rama Navami": "04-17 04-06 03-26 04-15 04-03 04-23 04-12",
+  "Krishna Janmashtami": "08-26 08-15 09-04 08-25 08-13 09-01 08-21",
+  "Maha Shivratri": "03-08 02-26 02-15 03-06 02-23 02-11 03-02",
+  "Makar Sankranti": "01-15 01-14 01-14 01-15 01-15 01-14 01-14",
+  "Mesha Sankranti": "04-13 04-14 04-14 04-14 04-13 04-14 04-14",
+  "Vasant Panchami": "02-14 02-02 01-23 02-11 01-31 01-19 02-07",
+  "Gudi Padwa": "04-09 03-30 03-19 04-07 03-27 04-14 04-03",
+  "Hanuman Jayanti": "04-23 04-12 04-02 04-20 04-09 04-28 04-18",
+  "Akshaya Tritiya": "05-10 04-30 04-19 05-09 04-27 05-16 05-05",
+  "Buddha Purnima": "05-23 05-12 05-01 05-20 05-08 05-27 05-17",
+  "Ganga Dussehra": "06-16 06-05 05-25 06-13 06-02 06-21 06-11",
+  "Vat Purnima": "06-21 06-10 06-29 06-18 06-06 06-25 06-15",
+  "Devshayani Ekadashi": "07-17 07-06 07-25 07-14 07-02 07-21 07-11",
+  "Guru Purnima": "07-21 07-10 07-29 07-18 07-06 07-25 07-15",
+  "Nag Panchami": "08-09 07-29 08-17 08-06 07-26 08-14 08-04",
+  "Anant Chaturdashi": "09-17 09-06 09-25 09-14 09-02 09-21 09-10",
+  "Pitru Paksha": "09-18 09-08 09-27 09-16 09-04 09-23 09-12",
+  "Sarva Pitru": "10-02 09-21 10-10 09-29 09-18 10-07 09-27",
+  "Sharad Navratri": "10-03 09-22 10-11 09-30 09-19 10-08 09-28",
+  "Durga Ashtami": "10-11 09-30 10-19 10-07 09-26 10-14 10-04",
+  "Sharad Purnima": "10-16 10-06 10-25 10-14 10-02 10-21 10-10",
+  "Karwa Chauth": "10-20 10-10 10-29 10-18 10-07 10-26 10-15",
+  "Chhath Puja": "11-07 10-27 11-15 11-04 10-23 11-11 11-01",
+  "Devutthana Ekadashi": "11-12 11-01 11-20 11-10 10-28 11-16 11-05",
+  "Kartik Purnima": "11-15 11-05 11-24 11-14 11-02 11-21 11-10",
+  "Gita Jayanti": "12-11 12-01 12-20 12-09 11-27 12-16 12-05",
+};
+
+describe("festival time rules agree with Drik Panchang, New Delhi 2024–2030", () => {
+  // Built once: every festival reads the same seven years
+  const years = new Map<number, ReturnType<typeof buildMonthCalendar>>();
+  const yearDays = (year: number) => {
+    let days = years.get(year);
+    if (!days) {
+      days = Array.from({ length: 12 }, (_, m) => buildMonthCalendar(year, m, DELHI.lat, DELHI.lon, DELHI.tz)).flat();
+      years.set(year, days);
+    }
+    return days;
+  };
+  for (const [name, row] of Object.entries(DRIK_DELHI)) {
+    it(name.replace(" (", ""), () => {
+      const ours = row.split(" ").map((_, i) => {
+        const year = 2024 + i;
+        const dates: string[] = [];
+        for (const d of yearDays(year))
+          if (d.festivals.some((f) => f.en.startsWith(name))) dates.push(d.date);
+        return dates.join(",");
+      });
+      expect(ours).toEqual(row.split(" ").map((d, i) => `${2024 + i}-${d}`));
+    }, 30000);
+  }
 });

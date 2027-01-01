@@ -39,6 +39,8 @@ export const ChartSchema = z
       yogini: z.string().max(200).optional(),
       charaKarakas: z.string().max(300).optional(),
       shani: z.string().max(400).optional(),
+      /** Shadbala: strength against the classical minimum, per planet */
+      shadbala: z.string().max(400).optional(),
       numerology: z.string().max(300).optional(),
       /** where the native lives now (drives local timings) */
       currentPlace: z.string().max(120).optional(),

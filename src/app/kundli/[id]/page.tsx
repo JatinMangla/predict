@@ -15,6 +15,7 @@ import { PageHeader, PageLoading, ProfileMissing, SectionTitle, Segmented, Spinn
 import { NorthIndianChart } from "@/components/charts/NorthIndianChart";
 import { SouthIndianChart } from "@/components/charts/SouthIndianChart";
 import { HouseDetail } from "@/components/kundli/HouseDetail";
+import { useCurrentPlace } from "@/lib/place";
 import { VARGA_LIST } from "@/lib/astro/vargas";
 import { activeDashas } from "@/lib/astro/dasha";
 import { getSetting, setSetting } from "@/lib/db";
@@ -37,10 +38,16 @@ const NumerologyPanel = dynamic(
   { loading }
 );
 const AdvancedPanel = dynamic(() => import("@/components/kundli/AdvancedPanel").then((m) => m.AdvancedPanel), { loading });
+const ShadbalaPanel = dynamic(() => import("@/components/kundli/ShadbalaPanel").then((m) => m.ShadbalaPanel), { loading });
+const KpPanel = dynamic(() => import("@/components/kundli/KpPanel").then((m) => m.KpPanel), { loading });
+const VarshaphalPanel = dynamic(
+  () => import("@/components/kundli/VarshaphalPanel").then((m) => m.VarshaphalPanel),
+  { loading }
+);
 const PanchangCard = dynamic(() => import("@/components/kundli/PanchangCard").then((m) => m.PanchangCard), { loading });
 const PrintReport = dynamic(() => import("@/components/kundli/PrintReport").then((m) => m.PrintReport), { ssr: false });
 
-const TABS = ["charts", "planets", "vargas", "dashas", "yogas", "av", "num", "adv"] as const;
+const TABS = ["charts", "planets", "vargas", "dashas", "yogas", "av", "bala", "varsha", "kp", "num", "adv"] as const;
 type Tab = (typeof TABS)[number];
 type Style = "north" | "south";
 
@@ -53,6 +60,7 @@ export default function KundliPage({ params }: { params: Promise<{ id: string }>
   const [style, setStyle] = useState<Style>("north");
   const [house, setHouse] = useState(1);
   const [printing, setPrinting] = useState(false);
+  const here = useCurrentPlace();
 
   useEffect(() => {
     void getSetting("chartStyle").then((v) => {
@@ -112,6 +120,9 @@ export default function KundliPage({ params }: { params: Promise<{ id: string }>
     dashas: t("dashasTab"),
     yogas: t("yogasTab"),
     av: t("ashtakavargaTab"),
+    bala: L("Strength", "षड्बल"),
+    varsha: L("Year chart", "वर्षफल"),
+    kp: L("KP", "केपी"),
     num: t("numerologyTab"),
     adv: L("Cross-checks", "पुष्टि"),
   };
@@ -227,6 +238,9 @@ export default function KundliPage({ params }: { params: Promise<{ id: string }>
                 <AshtakavargaGrid kundli={kundli} />
               </>
             )}
+            {tab === "bala" && <ShadbalaPanel kundli={kundli} />}
+            {tab === "varsha" && <VarshaphalPanel kundli={kundli} place={here ?? undefined} timezone={here?.timezone || profile.timezone} />}
+            {tab === "kp" && <KpPanel kundli={kundli} />}
             {tab === "num" && <NumerologyPanel kundli={kundli} profile={profile} />}
             {tab === "adv" && <AdvancedPanel kundli={kundli} />}
           </div>

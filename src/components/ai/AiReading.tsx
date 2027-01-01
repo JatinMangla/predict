@@ -4,7 +4,7 @@
 // streaming state lives here, so the page around it does not re-render while
 // an answer is being written.
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { aiAvailable, fmtCost, type AiCallError, type AiCallResult, type AiConfig } from "@/lib/aiClient";
 import { useAiQuota } from "@/lib/useAiQuota";
 import { useI18n } from "@/lib/i18n";
@@ -28,6 +28,7 @@ export function AiReading({
   primary = true,
   bare = false,
   onBusyChange,
+  after,
 }: {
   /** readingKey(...) of what this block is about */
   subject: string;
@@ -43,6 +44,8 @@ export function AiReading({
   /** no card of its own (already inside one) */
   bare?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  /** shown under a finished reading, given its text */
+  after?: (answer: string) => ReactNode;
 }) {
   const { t, lang } = useI18n();
   const L = useL();
@@ -69,6 +72,7 @@ export function AiReading({
       {streaming && !r.text && <Spinner label={t("aiThinking")} />}
       {r.text && <Markdown text={r.text} />}
       {r.reading && <AnswerCheckNote check={r.reading.check} />}
+      {r.reading && after?.(r.reading.answer)}
 
       {r.incomplete && (
         <Notice>{L("This answer is incomplete and has not been saved.", "यह उत्तर अधूरा है और सहेजा नहीं गया।")}</Notice>

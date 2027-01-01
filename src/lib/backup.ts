@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { db, getSetting, setSetting, type QARecord, type ReadingRecord, type SettingRecord } from "./db";
+import { sameAs, type PredictionRecord } from "./journal";
 import type { StoredProfile } from "./astro/types";
 
 export const BACKUP_VERSION = 2;
@@ -57,10 +58,25 @@ const ReadingRow = z.object({
     .catch(undefined),
 });
 
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const PredictionRow = z.object({
+  profileId: z.number().int(),
+  text: z.string().min(1).max(2000),
+  area: z.string().optional(),
+  source: z.enum(["app", "ai", "own"]),
+  start: Day,
+  end: Day,
+  chance: z.enum(["high", "medium", "low"]).optional(),
+  createdAt: z.number(),
+  result: z.enum(["yes", "partly", "no"]).optional(),
+  note: z.string().optional(),
+  judgedAt: z.number().optional(),
+});
+
 const SettingRow = z.object({ key: z.string().min(1), value: z.string() });
 
 export interface Problem {
-  table: "profiles" | "qaHistory" | "readings" | "settings";
+  table: "profiles" | "qaHistory" | "readings" | "predictions" | "settings";
   /** 1-based position in the file */
   row: number;
   message: string;
@@ -70,6 +86,7 @@ export interface ParsedBackup {
   profiles: StoredProfile[];
   qaHistory: QARecord[];
   readings: ReadingRecord[];
+  predictions: PredictionRecord[];
   settings: SettingRecord[];
   problems: Problem[];
 }
@@ -111,6 +128,7 @@ export function parseBackup(data: unknown): ParsedBackup {
     })) as StoredProfile[],
     qaHistory: rows("qaHistory", QaRow) as QARecord[],
     readings: rows("readings", ReadingRow) as ReadingRecord[],
+    predictions: rows("predictions", PredictionRow) as PredictionRecord[],
     settings: rows("settings", SettingRow).filter((s) => !isPrivateSetting(s.key!)) as SettingRecord[],
     problems,
   };
@@ -141,6 +159,7 @@ export interface ImportResult {
   profiles: number;
   answers: number;
   readings: number;
+  predictions: number;
   settings: number;
   problems: Problem[];
 }
@@ -148,11 +167,11 @@ export interface ImportResult {
 /** Merge a backup into this device. Re-importing the same file adds nothing. */
 export async function importBackup(data: unknown): Promise<ImportResult> {
   const parsed = parseBackup(data);
-  const out: ImportResult = { profiles: 0, answers: 0, readings: 0, settings: 0, problems: parsed.problems };
+  const out: ImportResult = { profiles: 0, answers: 0, readings: 0, predictions: 0, settings: 0, problems: parsed.problems };
   const orphan = (table: Problem["table"], row: number) =>
     out.problems.push({ table, row, message: "belongs to a profile that is not in this file" });
 
-  await db.transaction("rw", [db.profiles, db.qaHistory, db.readings, db.settings], async () => {
+  await db.transaction("rw", [db.profiles, db.qaHistory, db.readings, db.predictions, db.settings], async () => {
     const localIds = new Map((await db.profiles.toArray()).map((p) => [profileIdentity(p), p.id!]));
     const idMap = new Map<number, number>();
     for (const { id: oldId, ...row } of parsed.profiles) {
@@ -193,6 +212,26 @@ export async function importBackup(data: unknown): Promise<ImportResult> {
       out.readings++;
     }
 
+    const journal = await db.predictions.toArray();
+    for (const [i, row] of parsed.predictions.entries()) {
+      const profileId = idMap.get(row.profileId);
+      if (profileId === undefined) {
+        orphan("predictions", i + 1);
+        continue;
+      }
+      const next = { ...row, profileId };
+      const local = journal.find((p) => sameAs(p, next));
+      if (!local) {
+        await db.predictions.add(next);
+        journal.push(next);
+        out.predictions++;
+      } else if (!local.result && next.result && local.id !== undefined) {
+        // judged on the other device
+        await db.predictions.update(local.id, { result: next.result, note: next.note, judgedAt: next.judgedAt });
+        out.predictions++;
+      }
+    }
+
     // What is already chosen on this device wins over the file
     for (const s of parsed.settings) {
       if (await db.settings.get(s.key)) continue;
@@ -204,13 +243,14 @@ export async function importBackup(data: unknown): Promise<ImportResult> {
 }
 
 export async function buildBackup() {
-  return db.transaction("r", [db.profiles, db.qaHistory, db.readings, db.settings], async () => ({
+  return db.transaction("r", [db.profiles, db.qaHistory, db.readings, db.predictions, db.settings], async () => ({
     app: "kundli-predict",
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     profiles: await db.profiles.toArray(),
     qaHistory: await db.qaHistory.toArray(),
     readings: await db.readings.toArray(),
+    predictions: await db.predictions.toArray(),
     settings: (await db.settings.toArray()).filter((s) => !isPrivateSetting(s.key)),
   }));
 }

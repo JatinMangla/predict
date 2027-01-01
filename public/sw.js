@@ -9,6 +9,7 @@ const SHELL = `${VERSION}-shell`; // offline page, manifest, icons
 const PAGES = `${VERSION}-pages`; // HTML documents and other same-origin files
 const DATA = `${VERSION}-data`; // React Server Component payloads
 const STATIC = `${VERSION}-static`; // hashed build assets
+const REMINDERS = "kundli-predict-reminders"; // kept across releases
 
 /** On a slow or flaky connection, fall back to the cached page after this long */
 const NETWORK_TIMEOUT_MS = 4000;
@@ -41,7 +42,7 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  const current = [SHELL, PAGES, DATA, STATIC];
+  const current = [SHELL, PAGES, DATA, STATIC, REMINDERS];
   event.waitUntil(
     caches
       .keys()
@@ -79,8 +80,75 @@ async function warm(path) {
   await store(PAGES, url.href, res, MAX_PAGES);
 }
 
+/** Reminders live in a cache entry: a worker has no other simple storage */
+const PLAN = "/__reminders";
+/** A morning reminder is stale by the evening */
+const STALE_MS = 10 * 3600 * 1000;
+
+async function readPlan() {
+  const res = await (await caches.open(REMINDERS)).match(PLAN);
+  return res ? res.json() : { list: [], shown: [] };
+}
+
+async function writePlan(plan) {
+  await (await caches.open(REMINDERS)).put(PLAN, new Response(JSON.stringify(plan)));
+}
+
+let showing = Promise.resolve();
+/** Show the reminder whose time has come, once. Runs one at a time. */
+function showDue() {
+  showing = showing
+    .then(async () => {
+      const plan = await readPlan();
+      const now = Date.now();
+      const due = plan.list.filter((r) => r.at <= now && r.at > now - STALE_MS && !plan.shown.includes(r.id)).pop();
+      if (!due) return;
+      await writePlan({ list: plan.list, shown: [...plan.shown, due.id].slice(-40) });
+      await self.registration.showNotification(due.title, {
+        body: due.body,
+        icon: "/icons/icon.svg",
+        tag: "daily-reminder",
+        data: { url: due.url },
+      });
+    })
+    .catch(() => {});
+  return showing;
+}
+
+self.addEventListener("periodicsync", (event) => {
+  if (event.tag === "daily-reminder") event.waitUntil(showDue());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window" }).then(async (open) => {
+      const tab = open[0];
+      if (!tab) return self.clients.openWindow(url);
+      await tab.focus();
+      return tab.navigate(url);
+    })
+  );
+});
+
 self.addEventListener("message", (event) => {
   const data = event.data;
+  if (data && data.type === "reminders" && Array.isArray(data.list)) {
+    event.waitUntil(
+      readPlan().then(async (old) => {
+        // today's may be due but not yet shown when a new plan starts tomorrow
+        const waiting = data.list.length ? old.list.filter((r) => r.at <= Date.now() && r.at > Date.now() - STALE_MS) : [];
+        await writePlan({ list: [...waiting, ...data.list], shown: old.shown });
+        await showDue();
+      })
+    );
+    return;
+  }
+  if (data && data.type === "check-reminders") {
+    event.waitUntil(showDue());
+    return;
+  }
   if (!data || data.type !== "warm" || !Array.isArray(data.urls)) return;
   event.waitUntil(
     (async () => {
@@ -98,7 +166,7 @@ self.addEventListener("fetch", (event) => {
 
   // Signing out: forget the saved pages
   if (request.method === "POST" && url.pathname === "/api/auth/signout") {
-    event.waitUntil(Promise.all([caches.delete(PAGES), caches.delete(DATA)]));
+    event.waitUntil(Promise.all([caches.delete(PAGES), caches.delete(DATA), caches.delete(REMINDERS)]));
     return;
   }
   if (request.method !== "GET") return;

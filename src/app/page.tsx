@@ -133,6 +133,34 @@ function ProfileCard({ p, moonLon, now, lang }: { p: StoredProfile; moonLon: num
   );
 }
 
+/** Predictions whose time is over and that still need a verdict */
+function DuePredictions({ profiles }: { profiles: StoredProfile[] | undefined }) {
+  const { lang } = useI18n();
+  const today = new Date();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const due = useLiveQuery(() => db.predictions.where("end").below(iso).filter((p) => !p.result).toArray(), [iso]);
+  const counts = (profiles ?? [])
+    .map((p) => ({ p, n: due?.filter((d) => d.profileId === p.id).length ?? 0 }))
+    .filter((x) => x.n > 0);
+  if (!counts.length) return null;
+  return (
+    <ul className="mb-8 space-y-2">
+      {counts.map(({ p, n }) => (
+        <li key={p.id}>
+          <Link href={`/journal/${p.id}`} className="card flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-sm hover:border-(--accent)">
+            <span>
+              {lang === "hi"
+                ? `${p.name}: ${n} भविष्यवाणियों का समय पूरा हुआ। क्या वे सच हुईं?`
+                : `${p.name}: ${n} ${n === 1 ? "prediction has" : "predictions have"} run ${n === 1 ? "its" : "their"} time. Did ${n === 1 ? "it" : "they"} happen?`}
+            </span>
+            <span className="accent-text font-semibold">{lang === "hi" ? "देखें" : "Check"}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function TodayPage() {
   const { t, lang } = useI18n();
   const L = (en: string, hi: string) => (lang === "hi" ? hi : en);
@@ -202,6 +230,8 @@ export default function TodayPage() {
           <div className="h-64 animate-pulse rounded-xl bg-(--color-surface-3)" />
         )}
       </section>
+
+      <DuePredictions profiles={profiles} />
 
       <div className="mb-4 flex items-center justify-between gap-3">
         <h2 className="font-display text-2xl">{t("savedProfiles")}</h2>

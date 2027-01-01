@@ -3,6 +3,7 @@
 
 import Dexie, { type EntityTable } from "dexie";
 import type { AnswerCheck } from "./answerCheck";
+import type { PredictionRecord } from "./journal";
 import type { StoredProfile } from "./astro/types";
 
 export interface QARecord {
@@ -55,6 +56,7 @@ const db = new Dexie("kundli-predict") as Dexie & {
   settings: EntityTable<SettingRecord, "key">;
   aiUsage: EntityTable<AiUsageRecord, "id">;
   readings: EntityTable<ReadingRecord, "key">;
+  predictions: EntityTable<PredictionRecord, "id">;
 };
 
 db.version(1).stores({
@@ -74,13 +76,18 @@ db.version(3).stores({
   readings: "key, *profileIds, createdAt",
 });
 
+db.version(4).stores({
+  predictions: "++id, profileId, end",
+});
+
 export { db };
 
 /** Delete a profile with everything saved about it */
 export async function deleteProfile(id: number): Promise<void> {
-  await db.transaction("rw", db.profiles, db.qaHistory, db.readings, async () => {
+  await db.transaction("rw", db.profiles, db.qaHistory, db.readings, db.predictions, async () => {
     await db.qaHistory.where("profileId").equals(id).delete();
     await db.readings.where("profileIds").equals(id).delete();
+    await db.predictions.where("profileId").equals(id).delete();
     await db.profiles.delete(id);
   });
 }

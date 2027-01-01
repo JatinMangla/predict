@@ -11,6 +11,7 @@ import { useAiQuota } from "@/lib/useAiQuota";
 import type { ImportResult } from "@/lib/backup";
 import { checkGeminiKey, getGeminiKey, setGeminiKey } from "@/lib/geminiKey";
 import { UseMyLocationButton } from "@/components/UseMyLocation";
+import { ReminderPanel } from "@/components/ReminderPanel";
 import { CitySearch } from "@/components/forms/CitySearch";
 import { useCurrentPlace, setCurrentPlace } from "@/lib/place";
 
@@ -100,8 +101,8 @@ export default function SettingsPage() {
     tone: r.problems.length ? "error" : "good",
     text:
       L(
-        `Added ${r.profiles} kundli, ${r.answers} saved answers, ${r.readings} readings and ${r.settings} settings.`,
-        `${r.profiles} कुंडली, ${r.answers} सहेजे उत्तर, ${r.readings} फल और ${r.settings} सेटिंग्स जोड़ी गईं।`
+        `Added ${r.profiles} kundli, ${r.answers} saved answers, ${r.readings} readings, ${r.predictions} journal entries and ${r.settings} settings.`,
+        `${r.profiles} कुंडली, ${r.answers} सहेजे उत्तर, ${r.readings} फल, ${r.predictions} डायरी प्रविष्टियाँ और ${r.settings} सेटिंग्स जोड़ी गईं।`
       ) +
       (r.problems.length
         ? L(
@@ -237,6 +238,8 @@ export default function SettingsPage() {
             )}
           </div>
         </section>
+
+        <ReminderPanel />
 
         <section className={`${section} space-y-5`}>
           <div>

@@ -3,7 +3,7 @@
 // Shared UI primitives. Pages compose these instead of re-styling controls.
 
 import Link from "next/link";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "@/lib/i18n";
 
 /** Page title row: display heading, one line of context, actions on the right */
@@ -181,6 +181,14 @@ export function Tabs<T extends string>({
   label: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const index = options.findIndex((o) => o.value === value);
+  // Bring the open tab into view in the phone's scrolling strip. Scrolls the
+  // strip only: scrollIntoView would move the page as well.
+  useEffect(() => {
+    const tab = refs.current[index];
+    const strip = tab?.parentElement;
+    if (tab && strip) strip.scrollLeft = tab.offsetLeft - strip.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+  }, [index]);
   return (
     <div role="tablist" aria-label={label} className="scroll-x no-print mb-5 flex border-b border-(--color-line)">
       {options.map((o, i) => {

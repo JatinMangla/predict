@@ -38,6 +38,13 @@ describe("parseBackup", () => {
     ]);
   });
 
+  it("carries the prediction journal", () => {
+    const row = { profileId: 3, text: "A raise", source: "app", start: "2027-01-01", end: "2027-02-01", createdAt: 5, result: "yes" };
+    const p = parseBackup({ version: 2, profiles: [profile], predictions: [row, { ...row, end: "soon" }] });
+    expect(p.predictions).toEqual([row]);
+    expect(p.problems.map((x) => x.table)).toEqual(["predictions"]);
+  });
+
   it("drops API keys from settings", () => {
     const p = parseBackup({
       profiles: [],

@@ -28,8 +28,10 @@ import { HOUSE_KEYWORDS, PLANET_TONE_KEYWORDS } from "@/lib/interpret/kb/transit
 import type { CategoryDef } from "@/lib/interpret/categories";
 import { SIGN_LORDS } from "@/lib/astro/constants";
 import type { Kundli, PlanetId, StoredProfile } from "@/lib/astro/types";
-import { addCivilDays, zoneName } from "@/lib/astro/civil";
-import { areaOutlook } from "@/lib/astro/outlook";
+import { SaveToJournal } from "@/components/journal/SaveToJournal";
+import { draftsFromReading } from "@/lib/journal";
+import { addCivilDays, civilDate, zoneName } from "@/lib/astro/civil";
+import { areaOutlook, likelihood } from "@/lib/astro/outlook";
 import { rashiEvidence } from "@/lib/rashiEvidence";
 import { OutlookCard } from "@/components/ai/OutlookCard";
 import { ordinal } from "@/lib/interpret/kb/core";
@@ -140,6 +142,7 @@ function Rashi({
     });
   };
 
+  const toDate = (ms: number) => civilDate(ms, zoneName(where.timezone));
   const areaName = lang === "hi" ? category.label.hi : category.label.en;
 
   return (
@@ -152,7 +155,34 @@ function Rashi({
         <ReadingControls choice={choice} areaLabel={L("Life area", "जीवन क्षेत्र")} />
 
         {outlook ? (
-          <OutlookCard outlook={outlook} title={`${areaName}: ${t(period)}`} timezone={isSchedule ? undefined : where.timezone} />
+          <OutlookCard outlook={outlook} title={`${areaName}: ${t(period)}`} timezone={isSchedule ? undefined : where.timezone}
+            footer={
+              !isSchedule && (
+                <SaveToJournal
+                  profileId={profileId}
+                  source="app"
+                  area={category.key}
+                  label={L("Save to my journal", "डायरी में सहेजें")}
+                  drafts={outlook.stretches.flatMap((s) => {
+                    const chance = likelihood(s.lean);
+                    return chance
+                      ? [
+                          {
+                            text:
+                              s.lean > 0
+                                ? L(`${areaName}: a good time`, `${areaName}: अच्छा समय`)
+                                : L(`${areaName}: a difficult time`, `${areaName}: कठिन समय`),
+                            start: toDate(s.startMs),
+                            end: toDate(s.endMs - 1),
+                            chance,
+                          },
+                        ]
+                      : [];
+                  })}
+                />
+              )
+            }
+          />
         ) : (
           <section className="card p-4 sm:p-5">
             <TaskStatus error={funnel.error} onRetry={funnel.retry} />
@@ -180,6 +210,18 @@ function Rashi({
           buttonLabel={L("Get AI reading", "AI फलादेश लें")}
           request={request}
           disabled={!list?.length || !outlook}
+          after={(answer) =>
+            !isSchedule &&
+            outlook && (
+              <SaveToJournal
+                profileId={profileId}
+                source="ai"
+                area={category.key}
+                label={L("Save these predictions to my journal", "ये भविष्यवाणियाँ डायरी में सहेजें")}
+                drafts={draftsFromReading(answer, outlook.stretches, { start: toDate(fromMs), end: toDate(toMs - 1) }, toDate)}
+              />
+            )
+          }
         />
 
         <ChartFactors kundli={kundli} category={category} />

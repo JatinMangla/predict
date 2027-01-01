@@ -20,6 +20,9 @@ All astronomy runs **in the browser, offline**. The AI (Claude, falling back to 
 | **Numerology** | Pythagorean core numbers; **Chaldean (Cheiro)** name number with compound meanings and a name-compatibility check; **Lo Shu grid** with planes and missing numbers; **Kua**; pinnacles and challenges; personal year/month/day |
 | **Panchang** | Tithi, vara, nakshatra, yoga, karana; Amanta month with **Adhika masa**; Vikram Samvat; 30+ festivals (moonrise, pradosh and nishita rules for night festivals), end times of each limb, moonrise and moonset; Rahu Kaal, Yamaganda, Gulika, Abhijit; **choghadiya and hora** |
 | **Precision timing** | Classical five-step funnel: birth-time confidence → natal promise → dasha → gochara → muhurta |
+| **Shadbala** | All six strengths after Parashara and Raman, in rupas against the classical minimum; checked against Raman's published standard horoscope |
+| **Varshaphal** | Tajika year chart: exact solar return, muntha, year lord, main Tajika yogas, sahams, mudda dasha |
+| **KP** | Krishnamurti ayanamsa, Placidus cusps, star/sub/sub-sub lords, four-level significators, cuspal promise per life area |
 | **Gemstones** | Suitability judged from functional rulership for **your lagna**, not the birthday |
 
 ## AI readings
@@ -29,6 +32,7 @@ All astronomy runs **in the browser, offline**. The AI (Claude, falling back to 
 - **A second AI checks every answer.** A different Gemini model compares its facts with the chart; code discards any correction that does not quote real chart data, and checks clock times itself. It checks facts, not whether a prediction will come true.
 - **Rashi readings explain a calculated verdict.** Code weighs the birth chart, the running dasha and the slow transits for the chosen area and period, cuts the period into dated windows with a likelihood, and supplies the right divisional chart. The AI may not change the verdict, the dates or the likelihood.
 - **What to do and avoid, for any date.** The **Daily guide** tab lists the day's good and bad hours with what each suits (choghadiya and hora, clear of Rahu Kaal), and the AI turns them into a plan for one person.
+- **Prediction journal.** Save predictions before their dates come, say afterwards whether they happened, and see how often each likelihood comes true.
 - Every finished reading is saved on the device and reopens without spending quota. A reading can be stopped at any time.
 - The prompt carries the full chart: D1 with degrees and nakshatras, house lords, D9/D10, SAV, running and upcoming dashas, Yogini dasha, chara karakas, Sade Sati dates, transits judged from the lagna, and numerology.
 - Modes: open question, life-area reading, date-and-time plan, "verify someone else's forecast against my chart", and match.
@@ -44,6 +48,7 @@ Kundlis, answers and settings live only in this browser. **Settings → Backup**
 
 - **Print or save PDF** on the kundli page gives a full report.
 - **Add to my calendar** exports festivals, Rahu Kaal, good days and slow-planet transits as an `.ics` file.
+- **Morning reminder** (Settings): browser notifications planned on the device, without a push server, or 30 days of alarms for the phone calendar.
 - Pages you have opened work offline.
 - Light and dark themes; English and Hindi.
 

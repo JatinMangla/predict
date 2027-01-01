@@ -18,6 +18,7 @@ import { YOGA_MEANINGS } from "@/lib/interpret/kb/yogaMeanings";
 import { fmtDegInSign } from "@/lib/format";
 import { activeYogini, buildYogini, YOGINIS, charaKarakas, KARAKA_NAMES, shaniTimeline } from "@/lib/astro/advanced";
 import { chaldeanCompound } from "@/lib/astro/numerologyPlus";
+import { shadbala } from "@/lib/astro/shadbala";
 import { reduceNumber } from "@/lib/astro/numerology";
 
 function fmtPeriod(startMs: number, endMs: number): string {
@@ -154,6 +155,10 @@ export function buildKundliSummary(kundli: Kundli, currentPlace?: string, atMs?:
     yogini,
     charaKarakas: karakaLine,
     shani: shaniLine || undefined,
+    shadbala: [...shadbala(kundli).planets]
+      .sort((a, b) => a.rank - b.rank)
+      .map((p) => `${PLANET_NAMES[p.planet].en} ${Math.round(p.ratio * 100)}%`)
+      .join(", "),
     numerology,
     currentPlace: currentPlace || undefined,
   };

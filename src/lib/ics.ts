@@ -16,6 +16,10 @@ export type IcsEvent = {
       /** UTC ms */
       start: number;
       end: number;
+      /** ring at the start */
+      alarm?: boolean;
+      /** does not mark the person busy */
+      free?: boolean;
     }
 );
 
@@ -102,10 +106,14 @@ export function buildIcs(events: IcsEvent[], opts: { now: number; name?: string 
       );
     } else {
       lines.push(`DTSTART:${utcStamp(e.start)}`, `DTEND:${utcStamp(e.end)}`);
+      if (e.free) lines.push("TRANSP:TRANSPARENT");
     }
     lines.push(`SUMMARY:${escapeText(e.summary)}`);
     if (e.description) lines.push(`DESCRIPTION:${escapeText(e.description)}`);
     if (e.location) lines.push(`LOCATION:${escapeText(e.location)}`);
+    if ("start" in e && e.alarm) {
+      lines.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${escapeText(e.summary)}`, "TRIGGER:PT0S", "END:VALARM");
+    }
     lines.push("END:VEVENT");
   }
   lines.push("END:VCALENDAR");

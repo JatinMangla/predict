@@ -1,11 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { getSetting } from "@/lib/db";
 import { useEffect, useRef } from "react";
 
 /** Pages that must open offline even if never visited */
 const ROUTES = ["/", "/new", "/match", "/calendar", "/settings"];
 
+/** Same name as in lib/reminders, which would bring the calendar engine here */
+const REMINDER_SETTING = "reminders";
 const CITIES_KEY = "cities-saved-v1";
 
 function whenIdle(fn: () => void): () => void {
@@ -65,6 +68,27 @@ export function SwRegister() {
       navigator.serviceWorker.removeEventListener("controllerchange", schedule);
     };
   }, [pathname]);
+
+  // Reminders: refresh the coming mornings once per visit, then look at the
+  // clock every minute while the app is open
+  const signedOut = pathname === "/login";
+  useEffect(() => {
+    if (signedOut || !("serviceWorker" in navigator) || process.env.NODE_ENV !== "production") return;
+    let gone = false;
+    void getSetting(REMINDER_SETTING)
+      .then(async (raw) => {
+        if (gone || !raw || !JSON.parse(raw).enabled) return;
+        const { syncReminders } = await import("@/lib/reminderSync");
+        await navigator.serviceWorker.ready;
+        await syncReminders(document.documentElement.lang === "hi" ? "hi" : "en");
+      })
+      .catch(() => {});
+    const timer = setInterval(() => navigator.serviceWorker.controller?.postMessage({ type: "check-reminders" }), 60_000);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
+  }, [signedOut]);
 
   return null;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { likelihood, type Outlook, type Say } from "@/lib/astro/outlook";
 import { fmtDate } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -11,11 +12,13 @@ export function OutlookCard({
   outlook,
   title,
   timezone,
+  footer,
 }: {
   outlook: Outlook;
   title: string;
   /** given for longer periods: lists the dated windows in this zone */
   timezone?: string;
+  footer?: ReactNode;
 }) {
   const L = useL();
   const { lang } = useI18n();
@@ -90,6 +93,7 @@ export function OutlookCard({
           </ul>
         </>
       )}
+      {footer && <div className="mt-3">{footer}</div>}
     </section>
   );
 }
