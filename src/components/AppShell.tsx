@@ -36,7 +36,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
   );
 }
 
-const PROFILE_PATH = /^\/(kundli|rashi|timing|transits|ask|calendar)\/(\d+)/;
+const PROFILE_PATH = /^\/(kundli|guide|rashi|timing|transits|ask|calendar)\/(\d+)/;
 
 function ProfileNav({ section, id }: { section: string; id: number }) {
   const { t, lang } = useI18n();
@@ -50,6 +50,7 @@ function ProfileNav({ section, id }: { section: string; id: number }) {
 
   const items = [
     { key: "kundli", label: t("kundli") },
+    { key: "guide", label: lang === "hi" ? "दैनिक मार्गदर्शन" : "Daily guide" },
     { key: "rashi", label: t("rashiNav") },
     { key: "timing", label: t("timingNav") },
     { key: "transits", label: t("transits") },

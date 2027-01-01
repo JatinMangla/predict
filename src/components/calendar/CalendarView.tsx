@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "@/components/ui";
 import { LUNAR_MONTHS, buildMonthCalendar, lunarMonthInfo, personalDayQuality } from "@/lib/astro/hinduCalendar";
 import type { Place } from "@/lib/place";
+import { useNow } from "@/lib/useNow";
 import { useI18n } from "@/lib/i18n";
 import { MonthGrid } from "./MonthGrid";
 import { DayDetails, type Personal } from "./DayDetails";
@@ -28,20 +29,6 @@ function useWide(): boolean {
     return () => mq.removeEventListener("change", update);
   }, []);
   return wide;
-}
-
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const tick = () => setNow(Date.now());
-    const id = setInterval(tick, 30_000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, []);
-  return now;
 }
 
 function Sheet({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {

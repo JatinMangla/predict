@@ -4,6 +4,7 @@
 // first, then the five limbs with their end times, the Sun and Moon, and the
 // day's windows. Rendered in the side panel and in the phone's bottom sheet.
 
+import Link from "next/link";
 import { useMemo } from "react";
 import { DayTimingsCard } from "@/components/DayTimingsCard";
 import { MoonPhase } from "@/components/MoonPhase";
@@ -22,7 +23,6 @@ import type { Kundli } from "@/lib/astro/types";
 import type { Place } from "@/lib/place";
 import { useI18n } from "@/lib/i18n";
 import { nakshatraName, planetName, tithiName } from "@/lib/format";
-import { DayGuide } from "./DayGuide";
 import { DAY_MS, fmtClockOn, fmtYmd, isoDate, type Ymd } from "./dates";
 import { QUALITY_TEXT, QualityMark, qualityLabel } from "./QualityMark";
 
@@ -144,17 +144,11 @@ export function DayDetails({
             {L(`Moon in house ${q.chandraHouse} from yours`, `चंद्र आपकी राशि से भाव ${q.chandraHouse} में`)}
             {dashas.length > 0 && `. ${L("Dasha", "दशा")} ${dashas.map((p) => planetName(p.lord, lang)).join("–")}`}
           </p>
+          <Link href={`/guide/${personal.profileId}?date=${isoDate(date)}`} className="btn mt-3 min-h-11">
+            {L("Open the daily guide for this date", "इस तिथि का दैनिक मार्गदर्शन खोलें")}
+          </Link>
         </section>
       )}
-
-      <DayGuide
-        date={date}
-        info={info}
-        place={place}
-        nextSunrise={sky.nextSunrise}
-        now={now}
-        profileId={personal?.profileId}
-      />
 
       <section>
         <h3 className={H3}>{L("Panchang at sunrise", "सूर्योदय पर पंचांग")}</h3>

@@ -7,7 +7,6 @@
 import { DayRibbon } from "@/components/DayRibbon";
 import { dayTimings, type CalendarDayInfo } from "@/lib/astro/hinduCalendar";
 import { horas, slotAt } from "@/lib/astro/advanced";
-import { HORA_ADVICE } from "@/lib/astro/dayPlan";
 import { useI18n } from "@/lib/i18n";
 import { fmtTime, planetName } from "@/lib/format";
 
@@ -85,23 +84,15 @@ export function DayTimingsCard({
             </span>
           )}
         </summary>
-        <ol className="divide-y divide-(--color-line) text-sm">
+        <ol className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm">
           {hora.map((h) => (
             <li
               key={h.start}
               aria-current={h === current ? "time" : undefined}
-              className={`px-1 py-2 ${h === current ? "accent-bg rounded-lg" : ""}`}
+              className={`flex justify-between gap-2 rounded px-1 ${h === current ? "accent-bg font-semibold" : ""}`}
             >
-              <p className="flex flex-wrap justify-between gap-x-3">
-                <span className="font-semibold">{planetName(h.lord, lang)}</span>
-                <span className="tabular-nums">{span([h.start, h.end])}</span>
-              </p>
-              <p>
-                <span className="text-(--color-good)">{L("Do", "करें")}:</span> {HORA_ADVICE[h.lord].do[lang]}
-              </p>
-              <p>
-                <span className="text-(--color-caution)">{L("Avoid", "न करें")}:</span> {HORA_ADVICE[h.lord].avoid[lang]}
-              </p>
+              <span>{planetName(h.lord, lang)}</span>
+              <span className="tabular-nums text-(--color-ink-soft)">{fmtTime(h.start, lang, timezone)}</span>
             </li>
           ))}
         </ol>

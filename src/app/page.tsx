@@ -122,8 +122,8 @@ function ProfileCard({ p, moonLon, now, lang }: { p: StoredProfile; moonLon: num
           {day ? L("Ask a question", "प्रश्न पूछें") : L("Edit", "संपादित करें")}
         </Link>
         {day && (
-          <Link href={`/rashi/${p.id}`} className="btn">
-            {t("rashiNav")}
+          <Link href={`/guide/${p.id}`} className="btn">
+            {L("Daily guide", "दैनिक मार्गदर्शन")}
           </Link>
         )}
       </div>
